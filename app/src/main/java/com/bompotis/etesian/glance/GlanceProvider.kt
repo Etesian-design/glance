@@ -25,6 +25,7 @@ class GlanceProvider : ContentProvider() {
         const val AUTHORITY = "com.bompotis.etesian.glance"
         const val PERMISSION = "com.bompotis.etesian.glance.permission.READ"
         val NEWS: Uri = Uri.parse("content://$AUTHORITY/news")
+        val CARD_COLUMNS = arrayOf("key", "kind", "title", "value", "detail", "trend", "live", "image", "link")
         val COLUMNS = arrayOf("section", "title", "source", "link", "time", "topic", "summary", "image", "outlets", "open")
     }
 
@@ -33,6 +34,12 @@ class GlanceProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?,
                        sortOrder: String?): Cursor? {
         val ctx = context!!
+        if (uri.lastPathSegment == "cards") return MatrixCursor(CARD_COLUMNS).apply {
+            com.bompotis.etesian.glance.cards.CardsStore.cards(ctx).forEach { c ->
+                addRow(arrayOf<Any>(c.key, c.kind.name, c.title, c.value, c.detail, c.trend, if (c.live) 1 else 0, c.image, c.link))
+            }
+            setNotificationUri(ctx.contentResolver, com.bompotis.etesian.glance.cards.CardsStore.URI)
+        }
         if (uri.lastPathSegment != "news") return null
         return MatrixCursor(COLUMNS).apply {
             NewsStore.stories(ctx).forEach { s ->
@@ -49,6 +56,7 @@ class GlanceProvider : ContentProvider() {
         // The provider's readPermission doesn't cover call().
         ctx.enforceCallingOrSelfPermission(PERMISSION, "Glance")
         val out = Bundle()
+        val caller = android.os.Binder.getCallingUid()
         val id = clearCallingIdentity()
         try {
             when (method) {
@@ -68,7 +76,11 @@ class GlanceProvider : ContentProvider() {
                         }
                     }))
                 }
-                "refresh" -> NewsStore.refresh(ctx, force = arg == "force")
+                "refresh" -> { NewsStore.refresh(ctx, force = arg == "force"); com.bompotis.etesian.glance.cards.CardsStore.refresh(ctx, force = arg == "force") }
+                "cards_refresh" -> com.bompotis.etesian.glance.cards.CardsStore.refresh(ctx, force = arg == "force")
+                // Test cards, from the shell only (device tests never ask the live web).
+                "cards_fixture" -> if (caller == 0 || caller == android.os.Process.SHELL_UID)
+                    com.bompotis.etesian.glance.cards.CardsStore.fixture(ctx, arg ?: "[]") else return null
                 "fewer" -> arg?.let { NewsStore.find(ctx, it) }?.let { NewsStore.fewerLike(ctx, it) }
                 "state" -> {}
                 else -> return null

@@ -93,6 +93,10 @@ class SettingsActivity : AppCompatActivity() {
                 setOnPreferenceClickListener { NotificationHistory.clear(requireContext()); true }
             })
 
+            val cards = PreferenceCategory(ctx).apply { title = getString(R.string.cards); summary = getString(R.string.cards_summary); key = "cards_cat" }
+            screen.addPreference(cards)
+            com.bompotis.etesian.glance.cards.CardsSettings.build(this, cards)
+
             val news = PreferenceCategory(ctx).apply { title = getString(R.string.news) }
             screen.addPreference(news)
             news.addPreference(SwitchPreferenceCompat(ctx).apply {
