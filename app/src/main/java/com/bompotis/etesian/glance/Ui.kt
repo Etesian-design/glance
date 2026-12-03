@@ -15,11 +15,15 @@ object Ui {
 
     fun color(ctx: Context, id: Int) = ctx.getColor(id)
 
-    fun pill(ctx: Context) = GradientDrawable().apply {
+    /** The Etesian text field: squircle-half ends (never a pill), dark with a thin rim, the rim blue while typing. */
+    fun field(ctx: Context): android.graphics.drawable.Drawable {
         val d = ctx.resources.displayMetrics.density
-        cornerRadius = 24 * d
-        setColor(color(ctx, SURFACE))
-        setStroke((1 * d).toInt().coerceAtLeast(1), color(ctx, DIVIDER))
+        val fill = color(ctx, R.color.field)
+        fun of(rim: Int) = com.bompotis.etesian.glance.settings.FieldDrawable(fill, rim, d)
+        return android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), of(color(ctx, ACCENT)))
+            addState(intArrayOf(), of(color(ctx, R.color.field_rim)))
+        }
     }
 
     fun rounded(ctx: Context, colorId: Int, radiusDp: Float) = GradientDrawable().apply {

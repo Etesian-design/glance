@@ -7,7 +7,7 @@
     <string name="search">Search</string>
     <string name="news">News</string>
     <string name="cards">Cards</string>
-    <string name="cards_none">None yet: add a team, a stock or an exchange rate below</string>
+    <string name="cards_none">None yet: add a team, a stock or an exchange rate</string>
     <string name="add_team">Add a team</string>
     <string name="add_team_summary">Clubs and national sides: the next game, the live score, the result</string>
     <string name="add_stock">Add a stock or index</string>
@@ -185,4 +185,21 @@
     <string name="offline_where">Turn it on for Yahoo News or for a web feed, on their pages.</string>
     <string name="offline_delete_q">Delete the saved stories?</string>
     <string name="delete">Delete</string>
+    <!-- Card pages, 2026-12-03 -->
+    <string name="carousel">Move by themselves</string>
+    <string name="carousel_summary">The cards drift slowly past when you stay at the top of the News screen</string>
+    <string name="card_failed">Couldn\'t get the latest; try again when you\'re online</string>
+    <string name="no_games">No games found around now</string>
+    <string name="games_next">Next games</string>
+    <string name="games_last">Results</string>
+    <string name="game_home">%1$s (home)</string>
+    <string name="game_away">%1$s (away)</string>
+    <string name="full_time">Full time</string>
+    <string name="card_source">From %1$s</string>
+    <string name="ecb">the European Central Bank</string>
+    <string name="range_change">%1$s: %2$s</string>
+    <string name="over_range">Over %1$s</string>
+    <string name="convert">Convert</string>
+    <string name="amount">Amount</string>
+    <string name="in_the_news">In the news</string>
 </resources>

@@ -98,7 +98,7 @@ class MainActivity : Activity() {
         val bar = FrameLayout(this).apply { setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (8 * d).toInt()) }
         val box = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.pill(this@MainActivity)
+            background = Ui.field(this@MainActivity)
             setPadding((14 * d).toInt(), 0, (4 * d).toInt(), 0)
         }
         box.addView(android.widget.ImageView(this).apply {

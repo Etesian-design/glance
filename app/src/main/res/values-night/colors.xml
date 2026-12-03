@@ -6,4 +6,6 @@
     <color name="text_secondary">#9A9A9A</color>
     <color name="accent">#00A5E5</color>
     <color name="divider">#333333</color>
+    <color name="field">#262626</color>
+    <color name="field_rim">#393839</color>
 </resources>

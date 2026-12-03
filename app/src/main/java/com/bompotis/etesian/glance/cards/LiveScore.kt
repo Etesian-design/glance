@@ -14,15 +14,25 @@ import java.util.TimeZone
 object LiveScore {
     const val LEAGUE = "livescore"
     val SPORTS = listOf("soccer", "basketball")
-    private const val BADGES = "https://lsm-static-prod.livescore.com/medium/"
+    const val BADGES = "https://lsm-static-prod.livescore.com/medium/"
     private val DAY = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
     class Game(val time: Long, val state: String, val clock: String, val t1: Team, val t2: Team, val s1: String,
                val s2: String, val competition: String)
     class Team(val id: String, val name: String, val badge: String)
 
-    private fun day(sport: String, t: Long) = parseDay(Net.text(
-        "https://prod-public-api.livescore.com/v1/api/app/date/$sport/${DAY.format(t)}/0?MD=1").first)
+    // A day's games serve every team followed: kept for a minute around now, for half a day otherwise.
+    private val days = object : LinkedHashMap<String, Pair<Long, List<Game>>>(32, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Long, List<Game>>>) = size > 40
+    }
+    private fun day(sport: String, t: Long): List<Game> {
+        val now = System.currentTimeMillis()
+        val date = synchronized(DAY) { DAY.format(t) }
+        val keep = if (kotlin.math.abs(t - now) < 36 * 3600_000L) 60_000L else 12 * 3600_000L
+        synchronized(days) { days["$sport/$date"] }?.takeIf { now - it.first < keep }?.let { return it.second }
+        return parseDay(Net.text("https://prod-public-api.livescore.com/v1/api/app/date/$sport/$date/0?MD=1").first)
+            .also { g -> synchronized(days) { days["$sport/$date"] = now to g } }
+    }
 
     /** A day's games ("Esd" is UTC as yyyyMMddHHmmss; "Eps" NS before, FT/AET/AP after, else the clock). */
     fun parseDay(body: String): List<Game> {
@@ -59,37 +69,36 @@ object LiveScore {
         val seen = LinkedHashMap<String, Follow>()
         for (sport in SPORTS) for (d in -3..7) runCatching { day(sport, now + d * 86_400_000L) }.getOrDefault(emptyList()).forEach { g ->
             for (t in listOf(g.t1, g.t2)) if (want in t.name.lowercase() && t.id.isNotEmpty())
-                seen.getOrPut("$sport:${t.id}") { Follow(CardKind.TEAM, "ls:${t.id}", "${t.name} · ${g.competition}", sport, LEAGUE, t.badge) }
+                Follow(CardKind.TEAM, "ls:${t.id}", "${t.name} · ${g.competition}", sport, LEAGUE, t.badge,
+                    Nations.of(t.name) ?: Nations.of(g.competition).orEmpty()).let { f ->
+                    // a club's country is its league's, whichever of its competitions came first
+                    seen["$sport:${t.id}"] = seen["$sport:${t.id}"]?.let { if (it.country.isEmpty()) it.copy(country = f.country) else it } ?: f
+                }
         }
         return seen.values.toList()
     }
 
-    /** The team's card: today, then yesterday, then the week ahead, as on ESPN. */
-    fun card(f: Follow, now: Long = System.currentTimeMillis()): Card {
-        val games = ArrayList<Game>()
-        for (d in listOf(0, -1, 1, 2, 3, 4, 5, 6, 7)) {
-            games += runCatching { day(f.sport, now + d * 86_400_000L) }.getOrDefault(emptyList()).filter { mine(f, it) }
-            if (d >= 1 && games.any { it.state == "pre" }) break
+    /** The team's games: a week back and two ahead; a national basketball side's also in the windows before and after now. */
+    fun matches(f: Follow, now: Long = System.currentTimeMillis()): List<Match> {
+        val d = 86_400_000L
+        val times = ((if (Nations.isBasketball(f)) emptyList() else (-7..14).toList()) + listOf(-1, 0, 1)).map { now + it * d }.toMutableSet()
+        if (Nations.isBasketball(f)) {
+            fun at(s: String) = synchronized(DAY) { DAY.parse(s)!!.time }
+            val w = Nations.WINDOWS.map { (a, b) -> at(a) to at(b) + d - 1 }
+            (w.filter { it.second < now }.takeLast(2) + w.filter { it.second >= now }.take(2)).forEach { (a, b) -> var t = a; while (t <= b) { times += t + d / 2; t += d } }
         }
-        return cardOf(f, games, now)
+        val seen = HashSet<String>()
+        return times.sorted().filter { seen.add(synchronized(DAY) { DAY.format(it) }) }
+            .flatMap { runCatching { day(f.sport, it) }.getOrDefault(emptyList()) }.let { matchesOf(f, it) }
     }
 
-    private fun mine(f: Follow, g: Game) = "ls:${g.t1.id}" == f.id || "ls:${g.t2.id}" == f.id
-
-    fun cardOf(f: Follow, games: List<Game>, now: Long): Card {
-        val name = f.name.substringBefore(" · ")
-        val g = games.filter { it.state != "off" }.let { l ->
-            l.firstOrNull { it.state == "in" } ?: l.filter { it.state == "post" }.maxByOrNull { it.time }?.takeIf { now - it.time < 36 * 3600_000L }
-                ?: l.filter { it.state == "pre" }.minByOrNull { it.time } ?: l.maxByOrNull { it.time }
-        } ?: return Card(f.key, CardKind.TEAM, name, "–", "No games", image = f.image)
+    fun matchesOf(f: Follow, games: List<Game>): List<Match> = games.filter { it.state != "off" && ("ls:${it.t1.id}" == f.id || "ls:${it.t2.id}" == f.id) }.map { g ->
         val home = "ls:${g.t1.id}" == f.id
-        val them = if (home) g.t2.name else g.t1.name
-        val us = if (home) g.s1 else g.s2; val other = if (home) g.s2 else g.s1
-        val link = "https://www.livescore.com/en/search/?q=" + java.net.URLEncoder.encode(name, "UTF-8")
-        val badge = (if (home) g.t1.badge else g.t2.badge).ifEmpty { f.image }
-        return if (g.state == "pre") Card(f.key, CardKind.TEAM, name, Sports.when_(g.time, now), "vs $them", image = badge, link = link, time = g.time)
-        else Card(f.key, CardKind.TEAM, name, "$us – $other", (if (g.state == "in") g.clock else "FT") + " · $them",
-            trend = if (g.state == "post") (us.toIntOrNull() ?: 0).compareTo(other.toIntOrNull() ?: 0).coerceIn(-1, 1) else 0,
-            live = g.state == "in", image = badge, link = link, time = g.time)
-    }
+        val ours = if (home) g.s1 else g.s2; val theirs = if (home) g.s2 else g.s1
+        Match(g.time, g.state, home, if (home) g.t2.name else g.t1.name, ours, theirs, g.clock, g.competition, if (home) g.t2.badge else g.t1.badge,
+            if (g.state == "post") (ours.toIntOrNull() ?: 0).compareTo(theirs.toIntOrNull() ?: 0).coerceIn(-1, 1) else 0)
+    }.distinctBy { it.time to it.them }.sortedBy { it.time }
+
+    fun cardOf(f: Follow, games: List<Game>, now: Long): Card = Match.card(f, f.name.substringBefore(" · "),
+        f.image.ifEmpty { games.flatMap { listOf(it.t1, it.t2) }.firstOrNull { "ls:${it.id}" == f.id }?.badge.orEmpty() }, matchesOf(f, games), now)
 }

@@ -61,7 +61,7 @@ object CardsStore {
             val old = cards(app).associateBy { it.key }
             val fresh = follows(app).mapNotNull { f ->
                 runCatching { when (f.kind) { CardKind.TEAM -> Sports.card(f); CardKind.STOCK -> Markets.stock(f); CardKind.FX -> Markets.fx(f) } }
-                    .onFailure { Log.w(TAG, "${f.key}: $it") }.getOrNull() ?: old[f.key]   // offline: the last one stays
+                    .onFailure { Log.w(TAG, "${f.key}: $it") }.getOrNull()?.copy(ball = f.ball, flag = f.flag) ?: old[f.key]   // offline: the last one stays
             }
             synchronized(this) { cards = fresh }
             runCatching { file(app).writeText(JSONArray(fresh.map { it.toJson() }).toString()) }
@@ -75,6 +75,23 @@ object CardsStore {
         if (l.isEmpty()) { fixtureUntil = 0; synchronized(this) { cards = null } }
         else { fixtureUntil = System.currentTimeMillis() + 10 * 60_000L; synchronized(this) { cards = l } }
         changed(ctx)
+    }
+
+    /** A test's page for a card (from the shell only): {"TEAM:1": {"matches": [...]}}, while the fixture lasts. */
+    @Volatile private var details: JSONObject? = null
+    fun detailFixture(json: String) { details = JSONObject(json) }
+
+    fun follow(ctx: Context, key: String): Follow? = follows(ctx).firstOrNull { it.key == key } ?: cards(ctx).firstOrNull { it.key == key }
+        ?.let { c -> Follow(c.kind, key.substringAfter(":"), c.title, image = c.image) }
+
+    /** A card's page, from the web (off the main thread). */
+    fun detail(f: Follow, range: String): Detail {
+        if (System.currentTimeMillis() < fixtureUntil) return details?.optJSONObject(f.key)?.let { Detail.fromJson(it) } ?: Detail()
+        return when (f.kind) {
+            CardKind.TEAM -> Detail(matches = Sports.matches(f))
+            CardKind.STOCK -> Markets.history(f, range)
+            CardKind.FX -> Markets.rates(f, range)
+        }
     }
 
     private fun changed(ctx: Context) = ctx.contentResolver.notifyChange(URI, null)

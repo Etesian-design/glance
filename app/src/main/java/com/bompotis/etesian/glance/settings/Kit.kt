@@ -113,14 +113,44 @@ object Kit {
         }
 
     /** A row for something followed or ticked: a tick at the end when [on]. */
-    fun tick(ctx: Context, title: String, summary: String?, on: Boolean, onTap: () -> Unit): LinearLayout = base(ctx).apply {
+    fun tick(ctx: Context, title: String, summary: String?, on: Boolean, lead: View? = null, onTap: () -> Unit): LinearLayout = base(ctx).apply {
         contentDescription = (if (on) "on:" else "off:") + title
+        lead?.let { addView(it) }
         addView(texts(ctx, title, summary, if (on) ctx.c(Ui.ACCENT) else null), LinearLayout.LayoutParams(0, -2, 1f))
         addView(TextView(ctx).apply {
             text = "✓"; textSize = 24f; typeface = BOLD; setTextColor(ctx.c(Ui.ACCENT))
             visibility = if (on) View.VISIBLE else View.INVISIBLE
         })
         setOnClickListener { onTap() }
+    }
+
+    /** What stands before a followed thing's name: its badge, else its flag, else its ball; a fixed width, so names line up. */
+    fun badge(ctx: Context, image: String, flag: String, ball: String, sizeDp: Float = 34f): View = FrameLayout(ctx).apply {
+        layoutParams = LinearLayout.LayoutParams(ctx.px(sizeDp), ctx.px(sizeDp)).apply { marginEnd = ctx.px(14f) }
+        val sign = flag.ifEmpty { ball }
+        if (sign.isNotEmpty() && ' ' !in sign && image.isEmpty()) addView(TextView(ctx).apply { text = sign; textSize = sizeDp * 0.72f; gravity = Gravity.CENTER; includeFontPadding = false }, FrameLayout.LayoutParams(-1, -1))
+        if (image.isNotEmpty()) addView(ImageView(ctx).also { Images.load(image, it) }, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    /** A segmented control as the launcher's: squircle ends, the picked part flat blue. */
+    fun segmented(ctx: Context, labels: List<String>, selected: Int, picked: (Int) -> Unit): View {
+        val d = ctx.resources.displayMetrics.density
+        val shape = FieldDrawable(intArrayOf(0xFF000000.toInt()), 0, d, shade = false)
+        return boxed(ctx, LinearLayout(ctx).apply {
+            background = shape
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { shape.setBounds(0, 0, v.width, v.height); shape.getOutline(o) }
+            }
+            clipToOutline = true
+            labels.forEachIndexed { i, l ->
+                addView(TextView(ctx).apply {
+                    text = l; gravity = Gravity.CENTER; setTextColor(0xFFFFFFFF.toInt()); textSize = 14f; typeface = BOLD; contentDescription = "range:$l"
+                    isSelected = i == selected
+                    background = if (i == selected) ColorDrawable(0xFF268CE1.toInt()) else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF434343.toInt(), 0xFF181818.toInt()))
+                    setOnClickListener { if (i != selected) picked(i) }
+                }, LinearLayout.LayoutParams(0, ctx.px(36f), 1f).apply { if (i > 0) marginStart = 1 })
+            }
+        })
     }
 
     /** A small round icon button, for a row's own actions (move, remove). */
@@ -135,18 +165,34 @@ object Kit {
     }
 
     /** A row with its own buttons at the end (a followed card: up, down, remove). */
-    fun actionsRow(ctx: Context, title: String, summary: String?, buttons: List<View>): LinearLayout = base(ctx).apply {
+    fun actionsRow(ctx: Context, title: String, summary: String?, buttons: List<View>, lead: View? = null): LinearLayout = base(ctx).apply {
+        lead?.let { addView(it) }
         contentDescription = title; isClickable = false; background = null
         addView(texts(ctx, title, summary), LinearLayout.LayoutParams(0, -2, 1f))
         buttons.forEach { addView(it) }
     }
 
-    /** The N9 text field: a rounded field with a hint; [changed] on each edit, [done] on the keyboard's action. */
+    /** The Etesian text field: squircle-half ends, a blue rim and cursor while typing, an x that clears it; [changed] on each edit, [done] on the keyboard's action. */
     fun field(ctx: Context, hint: String, text: String = "", done: ((String) -> Unit)? = null,
               changed: ((String) -> Unit)? = null): EditText = EditText(ctx).apply {
         this.hint = hint; setText(text); isSingleLine = true; textSize = 18f
         setTextColor(ctx.c(Ui.PRIMARY)); setHintTextColor(ctx.c(Ui.SECONDARY))
-        background = Ui.pill(ctx); setPadding(ctx.px(18f), ctx.px(12f), ctx.px(18f), ctx.px(12f))
+        background = Ui.field(ctx); setPadding(ctx.px(18f), 0, ctx.px(8f), 0)
+        minHeight = ctx.px(48f); height = ctx.px(48f); gravity = Gravity.CENTER_VERTICAL; typeface = PLAIN
+        textCursorDrawable = GradientDrawable().apply { setColor(ctx.c(Ui.ACCENT)); setSize(ctx.px(2f), 0) }
+        highlightColor = (ctx.c(Ui.ACCENT) and 0xFFFFFF) or 0x55000000
+        setTextSelectHandle(textSelectHandle!!.mutate().apply { setTint(ctx.c(Ui.ACCENT)) })
+        val clear = ctx.getDrawable(R.drawable.ic_remove)!!.mutate().apply { setTint(ctx.c(Ui.SECONDARY)) }
+        fun mark() = setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, if (this.text.isEmpty()) null else clear, null)
+        mark()
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { mark() }
+        })
+        setOnTouchListener { v, e ->
+            if (e.action == android.view.MotionEvent.ACTION_UP && this.text.isNotEmpty() && e.x > v.width - ctx.px(44f)) { this.text.clear(); true } else false
+        }
         contentDescription = "field:$hint"
         imeOptions = EditorInfo.IME_ACTION_DONE
         setOnEditorActionListener { v, _, _ -> done?.invoke(v.text.toString().trim()); done != null }
@@ -169,7 +215,7 @@ object Kit {
             this.text = text; textSize = 18f; typeface = BOLD; gravity = Gravity.CENTER
             setTextColor(0xFFFFFFFF.toInt()); contentDescription = text
             background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
-                Ui.rounded(ctx, Ui.ACCENT, 26f), null)
+                FieldDrawable(ctx.c(Ui.ACCENT), 0, ctx.resources.displayMetrics.density), null)
             minHeight = ctx.px(52f)
             setOnClickListener { onTap() }
         }, FrameLayout.LayoutParams(-1, -2))

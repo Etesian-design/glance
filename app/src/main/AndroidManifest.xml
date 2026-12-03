@@ -58,6 +58,14 @@
             android:label="@string/settings"
             android:theme="@style/Theme.Glance.Settings" />
 
+        <!-- A card's own page: for Glance and the launcher. -->
+        <activity
+            android:name=".CardActivity"
+            android:exported="true"
+            android:permission="com.bompotis.etesian.glance.permission.READ"
+            android:taskAffinity="com.bompotis.etesian.glance.card"
+            android:theme="@style/Theme.Glance.Settings" />
+
         <activity
             android:name=".ReaderActivity"
             android:exported="false"

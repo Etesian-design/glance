@@ -17,6 +17,7 @@ object Prefs {
     const val READER_SIZE = "reader_size"
     const val YAHOO = "yahoo"
     const val YAHOO_OFFLINE = "yahoo_offline"
+    const val CAROUSEL = "cards_carousel"
     const val KEYWORDS = "keywords"
     fun sourceKey(kind: Kind) = "source_${kind.name.lowercase()}"
 
@@ -42,6 +43,8 @@ object Prefs {
     /** Yahoo News mixed in: on by default where the phone is in English (its feed is US English only). */
     fun yahoo(ctx: Context) = of(ctx).getBoolean(YAHOO, java.util.Locale.getDefault().language == "en")
     fun setYahoo(ctx: Context, on: Boolean) = of(ctx).edit().putBoolean(YAHOO, on).apply()
+    /** The cards on the News screen move slowly by themselves. */
+    fun carousel(ctx: Context) = of(ctx).getBoolean(CAROUSEL, false)
     /** Yahoo's stories kept for reading offline (Wi-Fi only); off unless asked. */
     fun yahooOffline(ctx: Context) = of(ctx).getBoolean(YAHOO_OFFLINE, false)
     fun setYahooOffline(ctx: Context, on: Boolean) = of(ctx).edit().putBoolean(YAHOO_OFFLINE, on).apply()

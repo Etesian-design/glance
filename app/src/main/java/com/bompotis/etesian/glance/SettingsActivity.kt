@@ -221,6 +221,12 @@ class SettingsActivity : AppCompatActivity() {
         val c = this@SettingsActivity
         addView(Kit.note(c, s(R.string.cards_note)))
         val list = CardsStore.follows(c)
+        addView(Kit.switch(c, s(R.string.carousel), s(R.string.carousel_summary), Prefs.carousel(c)) {
+            Prefs.of(c).edit().putBoolean(Prefs.CAROUSEL, it).apply(); contentResolver.notifyChange(CardsStore.URI, null) })
+        addView(Kit.header(c, s(R.string.add)))
+        addView(Kit.row(c, s(R.string.add_team), s(R.string.add_team_summary)) { open("teams") })
+        addView(Kit.row(c, s(R.string.add_stock), s(R.string.add_stock_summary)) { open("stocks") })
+        addView(Kit.row(c, s(R.string.add_fx), s(R.string.add_fx_summary)) { open("fx") })
         addView(Kit.header(c, s(R.string.following)))
         if (list.isEmpty()) addView(Kit.note(c, s(R.string.cards_none)))
         list.forEachIndexed { i, f ->
@@ -229,18 +235,14 @@ class SettingsActivity : AppCompatActivity() {
                 Kit.iconButton(c, R.drawable.ic_up, s(R.string.move_up_x, name)) { move(list, i, -1) }.takeIf { i > 0 },
                 Kit.iconButton(c, R.drawable.ic_down, s(R.string.move_down_x, name)) { move(list, i, 1) }.takeIf { i < list.size - 1 },
                 Kit.iconButton(c, R.drawable.ic_remove, s(R.string.remove_x, name)) { CardsStore.remove(c, f.key); reload() })
-            addView(Kit.actionsRow(c, name, kindLine(f), buttons))
+            addView(Kit.actionsRow(c, if (f.flag.isEmpty() || f.kind == CardKind.FX) name else "$name ${f.flag}", kindLine(f), buttons, lead(f)))
         }
-        addView(Kit.header(c, s(R.string.add)))
-        addView(Kit.row(c, s(R.string.add_team), s(R.string.add_team_summary)) { open("teams") })
-        addView(Kit.row(c, s(R.string.add_stock), s(R.string.add_stock_summary)) { open("stocks") })
-        addView(Kit.row(c, s(R.string.add_fx), s(R.string.add_fx_summary)) { open("fx") })
     }
 
     private fun kindLine(f: Follow) = when (f.kind) {
-        CardKind.TEAM -> f.name.substringAfter(" · ", f.sport.replaceFirstChar { it.uppercase() })
+        CardKind.TEAM -> teamLine(f).second
         CardKind.STOCK -> f.id + (f.name.substringAfter(" · ", "").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
-        CardKind.FX -> "${Picks.currencyName(f.id.substringBefore("/"))} → ${Picks.currencyName(f.id.substringAfter("/"))}"
+        CardKind.FX -> f.flag.replace(" ", " → ") + "  ${Picks.currencyName(f.id.substringBefore("/"))} → ${Picks.currencyName(f.id.substringAfter("/"))}"
     }
 
     private fun move(list: List<Follow>, i: Int, by: Int) {
@@ -251,7 +253,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun toggle(f: Follow) { if (followed(f)) CardsStore.remove(this, f.key) else CardsStore.add(this, f) }
 
     /** A row that follows [f] when ticked and stops when unticked; it redraws itself in place (a search stays as it is). */
-    private fun followRow(f: Follow, title: String, sub: String?): View = Kit.tick(this, title, sub, followed(f)) {}.also { row ->
+    private fun followRow(f: Follow, title: String, sub: String?): View = Kit.tick(this, title, sub, followed(f), lead(f)) {}.also { row ->
         row.setOnClickListener {
             toggle(f)
             val p = row.parent as? ViewGroup ?: return@setOnClickListener
@@ -259,8 +261,13 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    /** A team's badge (or its flag, or its ball); a rate's flags stand with its names. */
+    private fun lead(f: Follow): View? = if (f.kind == CardKind.TEAM) Kit.badge(this, f.image, f.flag, f.ball) else null
+
     private fun stockLine(f: Follow) = f.name.substringBefore(" · ") to listOf(f.id, f.name.substringAfter(" · ", "")).filter { it.isNotEmpty() }.joinToString(" · ")
-    private fun teamLine(f: Follow) = f.name.substringBefore(" · ") to f.name.substringAfter(" · ", f.sport.replaceFirstChar { it.uppercase() })
+    /** "Greece 🇬🇷" over "🏀 Basketball · Men's national team". */
+    private fun teamLine(f: Follow) = f.name.substringBefore(" · ") + (if (f.flag.isEmpty()) "" else " " + f.flag) to
+        listOf((f.ball + " " + com.bompotis.etesian.glance.cards.Nations.sport(f.sport)).trim(), f.name.substringAfter(" · ", "")).filter { it.isNotEmpty() }.joinToString(" · ")
 
     /**
      * A picker: a search field on top; until something is typed, [idle] (the popular picks); then what [search] finds
@@ -343,7 +350,7 @@ class SettingsActivity : AppCompatActivity() {
         addView(Kit.header(c, s(R.string.popular)))
         Picks.pairs().forEach { f ->
             val (a, b) = f.id.split("/")
-            addView(followRow(f, "$a → $b", "${Picks.currencyName(a)} → ${Picks.currencyName(b)}"))
+            addView(followRow(f, "$a → $b", f.flag.replace(" ", " → ") + "  ${Picks.currencyName(a)} → ${Picks.currencyName(b)}"))
         }
     }
 

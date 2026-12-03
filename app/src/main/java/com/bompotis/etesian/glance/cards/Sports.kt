@@ -9,7 +9,7 @@ import java.util.TimeZone
 
 /** A team's games from ESPN's public site API (no key): clubs and national sides in every sport it covers. */
 object Sports {
-    private const val SEARCH = "https://site.web.api.espn.com/apis/search/v2?limit=12&type=team&query="
+    private const val SEARCH = "https://site.web.api.espn.com/apis/search/v2?limit=25&type=team&query="
     private fun schedule(f: Follow) = "https://site.api.espn.com/apis/site/v2/sports/${f.sport}/${f.league}/teams/${f.id}/schedule"
     private val SPORTS = mapOf("soccer" to "soccer", "basketball" to "basketball", "football" to "football",
         "baseball" to "baseball", "hockey" to "hockey", "rugby" to "rugby", "cricket" to "cricket")
@@ -31,64 +31,71 @@ object Sports {
                 val league = if (sport == "soccer") "all" else t.optString("defaultLeagueSlug").ifEmpty { continue }
                 val sub = t.optString("subtitle")
                 out += Follow(CardKind.TEAM, id, t.optString("displayName") + if (sub.isNotEmpty() && sub != "null") " · $sub" else "",
-                    sport, league, t.optJSONObject("image")?.optString("default").orEmpty())
+                    sport, league, t.optJSONObject("image")?.optString("default").orEmpty(),
+                    Nations.of(t.optString("displayName")) ?: (if (sport == "soccer") Nations.ofLeague(t.optString("defaultLeagueSlug")) else null).orEmpty())
             }
         }
         return out
     }
 
-    fun card(f: Follow, now: Long = System.currentTimeMillis()): Card =
-        if (f.league == LiveScore.LEAGUE) LiveScore.card(f, now) else parseSchedule(f, Net.text(schedule(f)).first, now)
+    fun card(f: Follow, now: Long = System.currentTimeMillis()): Card = Match.card(f, f.name.substringBefore(" · "), f.image, matches(f), now)
 
-    /** ESPN's teams, then LiveScore's football and basketball teams that ESPN doesn't have (by name). */
-    fun searchAll(q: String): List<Follow> {
-        val espn = runCatching { search(q) }.getOrDefault(emptyList())
-        val names = espn.map { it.name.substringBefore(" · ").lowercase() }.toSet()
-        return espn + runCatching { LiveScore.search(q) }.getOrDefault(emptyList()).filter { it.name.substringBefore(" · ").lowercase() !in names }
+    private val WOMEN = Regex("\\bwomen|\\bW$", RegexOption.IGNORE_CASE)
+    /** The same side from two services: the same sport, name and sex. A basketball side is not its football namesake (2026-12-03). */
+    internal fun same(f: Follow) = f.sport + "|" + f.name.substringBefore(" · ").replace(Regex("\\s+(W|Women)$"), "").lowercase() + "|" +
+        (WOMEN.containsMatchIn(f.name.substringBefore(" · ")) || WOMEN.containsMatchIn(f.name.substringAfter(" · ", "")))
+
+    /** ESPN's teams, the national basketball sides, then LiveScore's football and basketball teams neither has. */
+    fun searchAll(q: String): List<Follow> = merge(runCatching { search(q) }.getOrDefault(emptyList()), Nations.basketball(q),
+        runCatching { LiveScore.search(q) }.getOrDefault(emptyList()))
+
+    internal fun merge(espn: List<Follow>, sides: List<Follow>, live: List<Follow>): List<Follow> {
+        val ids = sides.map { it.id }.toSet()
+        val all = espn.filter { it.sport == "soccer" || it.sport == "basketball" } + sides + espn.filter { it.sport != "soccer" && it.sport != "basketball" } +
+            live.filter { it.id !in ids }
+        // senior sides before the youth ones, in the services' own order
+        return all.distinctBy { if (it.league == LiveScore.LEAGUE) same(it) else it.key }.let { l ->
+            val taken = l.filter { it.league != LiveScore.LEAGUE }.map { same(it) }.toSet()
+            l.filter { it.league != LiveScore.LEAGUE || same(it) !in taken }
+        }.sortedBy { Regex("\\bU-?\\d\\d\\b| B$").containsMatchIn(it.name.substringBefore(" · ")) }
     }
 
-    /**
-     * The game to show: one being played; else the last one if it ended within a day and a half; else the next one;
-     * else the last. "Olympiacos" over "2 – 1" over "FT · PAOK", or "Sat 19:30" over "vs PAOK · Super League".
-     */
-    fun parseSchedule(f: Follow, body: String, now: Long): Card {
-        val o = JSONObject(body)
-        val events = o.optJSONArray("events")
-        val name = o.optJSONObject("team")?.optString("shortDisplayName")?.takeIf { it.isNotEmpty() } ?: f.name.substringBefore(" · ")
-        val logo = o.optJSONObject("team")?.optJSONArray("logos")?.optJSONObject(0)?.optString("href")?.takeIf { it.isNotEmpty() } ?: f.image
-        data class G(val time: Long, val state: String, val us: String, val them: String, val ourScore: String,
-                     val theirScore: String, val home: Boolean, val short: String, val league: String, val link: String, val result: Int)
-        val games = ArrayList<G>()
-        if (events != null) for (i in 0 until events.length()) {
+    /** Every game known: played, being played and (for football ESPN lists those apart) to come. */
+    fun matches(f: Follow): List<Match> {
+        if (f.league == LiveScore.LEAGUE) return LiveScore.matches(f)
+        val played = parseMatches(f, Net.text(schedule(f)).first)
+        val next = if (f.sport != "soccer") emptyList()
+            else runCatching { parseMatches(f, Net.text(schedule(f) + "?fixture=true").first) }.getOrDefault(emptyList())
+        return (played + next).distinctBy { it.time to it.them }.sortedBy { it.time }
+    }
+
+    /** "Olympiacos" over "2 – 1" over "FT · PAOK", or "Sat 19:30" over "vs PAOK". */
+    fun parseSchedule(f: Follow, body: String, now: Long): Card = Match.card(f, f.name.substringBefore(" · "), f.image, parseMatches(f, body), now)
+
+    fun parseMatches(f: Follow, body: String): List<Match> {
+        val events = JSONObject(body).optJSONArray("events") ?: return emptyList()
+        val out = ArrayList<Match>()
+        for (i in 0 until events.length()) {
             val e = events.getJSONObject(i)
             val comp = e.optJSONArray("competitions")?.optJSONObject(0) ?: continue
             val time = iso(comp.optString("date").ifEmpty { e.optString("date") }) ?: continue
             val st = comp.optJSONObject("status")?.optJSONObject("type") ?: e.optJSONObject("status")?.optJSONObject("type")
+            if (Regex("POSTPONED|CANCELED|ABANDONED").containsMatchIn(st?.optString("name").orEmpty())) continue
             val teams = comp.optJSONArray("competitors") ?: continue
             var us: JSONObject? = null; var them: JSONObject? = null
             for (k in 0 until teams.length()) { val t = teams.getJSONObject(k)
                 if (t.optJSONObject("team")?.optString("id") == f.id) us = t else them = t }
             if (us == null || them == null) continue
             fun score(t: JSONObject) = t.opt("score").let { s -> when (s) { is JSONObject -> s.optString("displayValue"); null -> ""; else -> s.toString() } }
-            val res = when { us.optBoolean("winner") -> 1; them.optBoolean("winner") -> -1; else -> 0 }
-            games += G(time, st?.optString("state").orEmpty(), name, them.optJSONObject("team")?.optString("shortDisplayName")
-                ?: them.optJSONObject("team")?.optString("displayName").orEmpty(), score(us), score(them),
-                us.optString("homeAway") == "home", st?.optString("shortDetail").orEmpty(),
-                e.optJSONObject("league")?.optString("abbreviation") ?: e.optJSONObject("seasonType")?.optString("name").orEmpty(),
-                e.optJSONArray("links")?.optJSONObject(0)?.optString("href").orEmpty(), res)
+            val tt = them.optJSONObject("team")
+            out += Match(time, st?.optString("state").orEmpty(), us.optString("homeAway") == "home",
+                tt?.optString("shortDisplayName")?.ifEmpty { null } ?: tt?.optString("displayName").orEmpty(), score(us), score(them),
+                st?.optString("shortDetail").orEmpty(),
+                e.optJSONObject("league")?.let { it.optString("name").ifEmpty { it.optString("abbreviation") } } ?: e.optJSONObject("seasonType")?.optString("name").orEmpty(),
+                tt?.optJSONArray("logos")?.optJSONObject(0)?.optString("href") ?: tt?.optString("logo").orEmpty(),
+                when { us.optBoolean("winner") -> 1; them.optBoolean("winner") -> -1; else -> 0 })
         }
-        val key = f.key
-        val live = games.firstOrNull { it.state == "in" }
-        val last = games.filter { it.state == "post" }.maxByOrNull { it.time }
-        val next = games.filter { it.state == "pre" && it.time > now - 3 * 3600_000L }.minByOrNull { it.time }
-        val g = live ?: last?.takeIf { now - it.time < 36 * 3600_000L } ?: next ?: last
-            ?: return Card(key, CardKind.TEAM, name, "–", "No games", image = logo)
-        val link = g.link.ifEmpty { "https://www.espn.com/search/_/q/" + URLEncoder.encode(name, "UTF-8") }
-        return if (g.state == "pre") Card(key, CardKind.TEAM, name, when_(g.time, now), "vs ${g.them}",
-            image = logo, link = link, time = g.time)
-        else Card(key, CardKind.TEAM, name, "${g.ourScore} – ${g.theirScore}",
-            (if (g.state == "in") g.short else "FT") + " · ${g.them}", trend = if (g.state == "post") g.result else 0,
-            live = g.state == "in", image = logo, link = link, time = g.time)
+        return out
     }
 
     private fun iso(s: String): Long? = listOf("yyyy-MM-dd'T'HH:mm'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'").firstNotNullOfOrNull { p ->

@@ -33,6 +33,42 @@ object Markets {
             time = m.optLong("regularMarketTime") * 1000)
     }
 
+    /** A price over time: [range] one of [STOCK_RANGES]; the figures under it. */
+    fun history(f: Follow, range: String): Detail {
+        val (r, i) = STOCK_RANGES.getValue(range)
+        return parseHistory(Net.text("https://query1.finance.yahoo.com/v8/finance/chart/" + URLEncoder.encode(f.id, "UTF-8") + "?range=$r&interval=$i").first)
+    }
+    val STOCK_RANGES = linkedMapOf("1D" to ("1d" to "5m"), "5D" to ("5d" to "30m"), "1M" to ("1mo" to "1d"), "6M" to ("6mo" to "1d"),
+        "1Y" to ("1y" to "1d"), "5Y" to ("5y" to "1wk"))
+
+    fun parseHistory(body: String): Detail {
+        val o = JSONObject(body).getJSONObject("chart").getJSONArray("result").getJSONObject(0)
+        val m = o.getJSONObject("meta")
+        val t = o.optJSONArray("timestamp") ?: org.json.JSONArray()
+        val c = o.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)?.optJSONArray("close") ?: org.json.JSONArray()
+        val pts = (0 until minOf(t.length(), c.length())).filter { !c.isNull(it) }.map { t.getLong(it) * 1000 to c.getDouble(it) }
+        fun fig(k: String) = m.optDouble(k).takeIf { !it.isNaN() }?.let { num(it) }
+        return Detail(points = pts, figures = listOfNotNull(
+            fig("regularMarketDayLow")?.let { lo -> fig("regularMarketDayHigh")?.let { "Today" to "$lo – $it" } },
+            fig("fiftyTwoWeekLow")?.let { lo -> fig("fiftyTwoWeekHigh")?.let { "52 weeks" to "$lo – $it" } },
+            m.optLong("regularMarketVolume").takeIf { it > 0 }?.let { "Volume" to String.format(Locale.US, "%,d", it) },
+            m.optString("fullExchangeName").takeIf { it.isNotEmpty() }?.let { "Exchange" to it },
+            m.optString("currency").takeIf { it.isNotEmpty() }?.let { "Currency" to it }))
+    }
+
+    val FX_RANGES = linkedMapOf("1M" to 31L, "3M" to 92L, "1Y" to 366L, "5Y" to 1827L)
+    fun rates(f: Follow, range: String): Detail {
+        val (from, to) = f.id.split("/")
+        return parseRates(f, Net.text("https://api.frankfurter.dev/v1/${java.time.LocalDate.now().minusDays(FX_RANGES.getValue(range))}..?base=$from&symbols=$to").first)
+    }
+    fun parseRates(f: Follow, body: String): Detail {
+        val to = f.id.substringAfter("/")
+        val r = JSONObject(body).getJSONObject("rates")
+        val pts = r.keys().asSequence().sorted().map { java.time.LocalDate.parse(it).toEpochDay() * 86_400_000L to r.getJSONObject(it).getDouble(to) }.toList()
+        return Detail(points = pts, figures = if (pts.isEmpty()) emptyList() else listOf(
+            "Lowest" to num(pts.minOf { it.second }, 4), "Highest" to num(pts.maxOf { it.second }, 4), "Average" to num(pts.map { it.second }.average(), 4)))
+    }
+
     /** The currencies the ECB publishes. */
     val CURRENCIES = listOf("EUR", "USD", "GBP", "JPY", "CHF", "AUD", "CAD", "CNY", "SEK", "NOK", "DKK", "PLN", "CZK",
         "HUF", "RON", "BGN", "TRY", "ISK", "INR", "BRL", "MXN", "ZAR", "KRW", "SGD", "HKD", "NZD", "ILS", "THB", "IDR", "MYR", "PHP")
