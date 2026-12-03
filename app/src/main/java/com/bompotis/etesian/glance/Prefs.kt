@@ -18,6 +18,7 @@ object Prefs {
     const val YAHOO = "yahoo"
     const val YAHOO_OFFLINE = "yahoo_offline"
     const val CAROUSEL = "cards_carousel"
+    const val PRIORITIES = "source_priorities"
     const val KEYWORDS = "keywords"
     fun sourceKey(kind: Kind) = "source_${kind.name.lowercase()}"
 
@@ -48,6 +49,12 @@ object Prefs {
     /** Yahoo's stories kept for reading offline (Wi-Fi only); off unless asked. */
     fun yahooOffline(ctx: Context) = of(ctx).getBoolean(YAHOO_OFFLINE, false)
     fun setYahooOffline(ctx: Context, on: Boolean) = of(ctx).edit().putBoolean(YAHOO_OFFLINE, on).apply()
+    /** Each news source's priority ([Article.by]): +1 high, -1 low; not there: normal. */
+    fun priorities(ctx: Context): Map<String, Int> = runCatching {
+        org.json.JSONObject(of(ctx).getString(PRIORITIES, "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getInt(it) } }
+    }.getOrDefault(emptyMap())
+    fun setPriority(ctx: Context, by: String, p: Int) = of(ctx).edit()
+        .putString(PRIORITIES, org.json.JSONObject(priorities(ctx).filterKeys { it != by } + (if (p == 0) emptyMap() else mapOf(by to p))).toString()).apply()
     /** The user's keywords: fetched as Google News searches, and their stories put first in For you. */
     fun keywords(ctx: Context): List<String> = runCatching {
         org.json.JSONArray(of(ctx).getString(KEYWORDS, "[]")).let { a -> (0 until a.length()).map { a.getString(it) } }

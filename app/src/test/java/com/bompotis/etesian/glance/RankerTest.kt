@@ -43,14 +43,28 @@ class RankerTest {
         assertEquals(0.0, Ranker.score(listOf(a("Too old", "FT", 100.0)), i, now), 0.0)
     }
 
-    @Test fun topStoriesComeFromGoogleTopThenForYou() {
-        val list = (0..7).map { a(headline(it), "S$it", 1 + it.toDouble(), top = true) } +
-            (8..17).map { a(headline(it), "O$it", 1 + it - 8.0) }
+    /** Owner 2026-12-03: no source is favoured; Google's top picks rank as any story does. */
+    @Test fun topStoriesMixTheSources() {
+        val list = (0..7).map { a(headline(it), "S$it", 1.0 + it * 0.1, top = true) } +
+            (8..12).map { a(headline(it), "O$it", 1.0 + (it - 8) * 0.1, topic = "", origin = Origin.YAHOO) } +
+            (13..17).map { a(headline(it), "F$it", 1.0 + (it - 13) * 0.1, topic = "", origin = Origin.FEEDS) }
         assertEquals("all different stories", 18, Ranker.cluster(list).size)
         val s = Ranker.select(list, Interests(), now)
         assertEquals(Ranker.TOP_COUNT, s.count { it.section == Section.TOP })
-        assertTrue(s.take(Ranker.TOP_COUNT).all { it.lead.top })
+        assertEquals(Origin.entries.toSet(), s.take(Ranker.TOP_COUNT).map { it.lead.origin }.toSet())
         assertTrue(s.drop(Ranker.TOP_COUNT).all { it.section == Section.FOR_YOU })
+    }
+
+    @Test fun prioritySetsSourcesApart() {
+        val list = (0..9).map { a(headline(it), "S$it", 1.0) } + (10..19).map { a(headline(it), "Y$it", 1.5, origin = Origin.YAHOO) }
+        val high = Interests().apply { priorities = mapOf("YAHOO" to 1) }
+        assertTrue(Ranker.select(list, high, now).first().lead.origin == Origin.YAHOO)
+        val low = Interests().apply { priorities = mapOf("YAHOO" to -1) }
+        assertTrue(Ranker.select(list, low, now).filter { it.section == Section.TOP }.all { it.lead.origin == Origin.GOOGLE })
+        val same = listOf(a("Volcano erupts in Iceland", "G", 1.0, top = true), a("Volcano erupts in Iceland", "Y", 3.0, origin = Origin.YAHOO))
+        assertEquals("high priority names the story", "Y", Ranker.select(same, high, now).single().lead.source)
+        assertEquals("equal: the newest does", "G", Ranker.select(same, Interests(), now).single().lead.source)
+        assertEquals("feed:https://f", list[0].copy(origin = Origin.FEEDS, feed = "https://f").by)
     }
 
     @Test fun oneOutletDoesNotTakeOverForYou() {
@@ -86,10 +100,9 @@ class RankerTest {
         assertEquals(i.read, back.read)
     }
 
-    @Test fun subscribedFeedsGetABoost() {
+    @Test fun noSourceIsFavoured() {
         val i = Interests()
-        val google = Ranker.score(listOf(a("Some story here", "X", 2.0)), i, now)
-        val feed = Ranker.score(listOf(a("Some story here", "X", 2.0, origin = Origin.FEEDS)), i, now)
-        assertTrue(feed > google)
+        val scores = Origin.entries.map { Ranker.score(listOf(a("Some story here", "X", 2.0, origin = it, top = it == Origin.GOOGLE)), i, now) }
+        assertEquals(1, scores.toSet().size)
     }
 }

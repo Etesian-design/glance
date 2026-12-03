@@ -135,7 +135,7 @@ object Kit {
     /** A segmented control as the launcher's: squircle ends, the picked part flat blue. */
     fun segmented(ctx: Context, labels: List<String>, selected: Int, picked: (Int) -> Unit): View {
         val d = ctx.resources.displayMetrics.density
-        val shape = FieldDrawable(intArrayOf(0xFF000000.toInt()), 0, d, shade = false)
+        val shape = FieldDrawable(intArrayOf(ctx.getColor(R.color.seg_line)), 0, d, shade = false)
         return boxed(ctx, LinearLayout(ctx).apply {
             background = shape
             outlineProvider = object : android.view.ViewOutlineProvider() {
@@ -144,9 +144,9 @@ object Kit {
             clipToOutline = true
             labels.forEachIndexed { i, l ->
                 addView(TextView(ctx).apply {
-                    text = l; gravity = Gravity.CENTER; setTextColor(0xFFFFFFFF.toInt()); textSize = 14f; typeface = BOLD; contentDescription = "range:$l"
+                    text = l; gravity = Gravity.CENTER; setTextColor(if (i == selected) 0xFFFFFFFF.toInt() else ctx.getColor(R.color.seg_text)); textSize = 14f; typeface = BOLD; contentDescription = "range:$l"
                     isSelected = i == selected
-                    background = if (i == selected) ColorDrawable(0xFF268CE1.toInt()) else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF434343.toInt(), 0xFF181818.toInt()))
+                    background = if (i == selected) ColorDrawable(0xFF268CE1.toInt()) else GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(ctx.getColor(R.color.seg_top), ctx.getColor(R.color.seg_bottom)))
                     setOnClickListener { if (i != selected) picked(i) }
                 }, LinearLayout.LayoutParams(0, ctx.px(36f), 1f).apply { if (i > 0) marginStart = 1 })
             }

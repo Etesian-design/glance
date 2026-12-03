@@ -67,7 +67,7 @@ object NewsStore {
 
     /** The stories, ranked: from memory, else ranked from the saved articles. */
     fun stories(ctx: Context): List<Story> = stories ?: synchronized(this) {
-        stories ?: selection.select(cached(ctx), interests(ctx).also { it.wanted = Prefs.keywords(ctx) },
+        stories ?: selection.select(cached(ctx), interests(ctx).also { it.wanted = Prefs.keywords(ctx); it.priorities = Prefs.priorities(ctx) },
             System.currentTimeMillis()).also { stories = it }
     }
 

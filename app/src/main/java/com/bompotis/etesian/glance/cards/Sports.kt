@@ -105,11 +105,11 @@ object Sports {
         .filter { kotlin.math.abs(it.time - now) < 120 * 86_400_000L }
         .sortedBy { if (it.time >= now) it.time - now else (now - it.time) * 2 }.distinctBy { it.league }.map { it.league to it.competition }
 
-    /** A competition's tables; only the team's own group where it has several. */
+    /** A competition's tables, every group, the team's own first. */
     fun tables(f: Follow, league: String): List<Table> {
         val all = if (f.league == LiveScore.LEAGUE) LiveScore.tables(f.sport, league)
             else parseTables(Net.text("https://site.api.espn.com/apis/v2/sports/${f.sport}/$league/standings").first)
-        return all.filter { t -> t.rows.any { it.id == f.id } }.ifEmpty { all }
+        return all.sortedByDescending { t -> t.rows.any { it.id == f.id } }
     }
 
     fun parseTables(body: String): List<Table> {

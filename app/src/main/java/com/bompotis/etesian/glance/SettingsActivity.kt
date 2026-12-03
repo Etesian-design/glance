@@ -387,9 +387,9 @@ class SettingsActivity : AppCompatActivity() {
         fun state(on: Boolean, more: String?) = s(if (on) R.string.on else R.string.off) + (more?.takeIf { on && it.isNotEmpty() }?.let { " · $it" } ?: "")
         val labels = resources.getStringArray(R.array.topic_labels)
         val topics = GoogleNews.TOPICS.indices.filter { GoogleNews.TOPICS[it] in Prefs.topics(c) }.joinToString(", ") { labels[it] }
-        addView(Kit.row(c, s(R.string.google_news), state(Prefs.googleNews(c), topics)) { open("google") })
-        addView(Kit.row(c, s(R.string.yahoo), state(Prefs.yahoo(c), s(R.string.yahoo_short))) { open("yahoo") })
-        addView(Kit.row(c, s(R.string.feeds), if (!FeedsClient.available(c)) s(R.string.feeds_missing) else state(Prefs.feeds(c), s(R.string.feeds_short))) { open("feeds_app") })
+        addView(Kit.row(c, s(R.string.google_news), state(Prefs.googleNews(c), listOf(priorityOf("GOOGLE"), topics).filter { it.isNotEmpty() }.joinToString(" · "))) { open("google") })
+        addView(Kit.row(c, s(R.string.yahoo), state(Prefs.yahoo(c), listOf(priorityOf("YAHOO"), s(R.string.yahoo_short)).filter { it.isNotEmpty() }.joinToString(" · "))) { open("yahoo") })
+        addView(Kit.row(c, s(R.string.feeds), if (!FeedsClient.available(c)) s(R.string.feeds_missing) else state(Prefs.feeds(c), listOf(priorityOf("FEEDS"), s(R.string.feeds_short)).filter { it.isNotEmpty() }.joinToString(" · "))) { open("feeds_app") })
         val n = Subscriptions.all(c).size
         addView(Kit.row(c, s(R.string.web_feeds), if (n == 0) s(R.string.web_feeds_none) else resources.getQuantityString(R.plurals.web_feeds_n, n, n)) { open("web_feeds") })
         addView(Kit.header(c, s(R.string.your_interests)))
@@ -402,6 +402,18 @@ class SettingsActivity : AppCompatActivity() {
         })
     }
 
+    private val levels = listOf(1, 0, -1)
+    private fun levelNames() = listOf(s(R.string.priority_high), s(R.string.priority_normal), s(R.string.priority_low))
+    private fun level(by: String) = levels.indexOf(Prefs.priorities(this)[by] ?: 0).coerceAtLeast(0)
+    private fun setLevel(by: String, i: Int) { Prefs.setPriority(this, by, levels[i]); newsDirty = true; reload() }
+    private fun priorityOf(by: String) = if (level(by) == 1) "" else s(R.string.priority_x, levelNames()[level(by)])
+    /** How much a source's stories count: the same control on every source's page. */
+    private fun LinearLayout.priority(by: String) {
+        addView(Kit.header(context, s(R.string.priority)))
+        addView(Kit.segmented(context, levelNames(), level(by)) { setLevel(by, it) })
+        addView(Kit.note(context, s(R.string.priority_note)))
+    }
+
     private fun setNews(key: String, on: Boolean) { Prefs.of(this).edit().putBoolean(key, on).apply(); newsDirty = true }
 
     private fun google() = scroll(s(R.string.google_news)) {
@@ -409,6 +421,7 @@ class SettingsActivity : AppCompatActivity() {
         addView(Kit.switch(c, s(R.string.use_source, s(R.string.google_news)), s(R.string.google_news_summary), Prefs.googleNews(c)) {
             setNews(Prefs.GOOGLE_NEWS, it); reload() })
         if (!Prefs.googleNews(c)) return@scroll
+        priority("GOOGLE")
         val labels = resources.getStringArray(R.array.edition_labels).toList()
         val values = resources.getStringArray(R.array.edition_values).toList()
         addView(Kit.choice(c, s(R.string.edition), labels, values.indexOf(Prefs.of(c).getString(Prefs.EDITION, "")).coerceAtLeast(0)) { i ->
@@ -430,6 +443,7 @@ class SettingsActivity : AppCompatActivity() {
         addView(Kit.switch(c, s(R.string.use_source, s(R.string.yahoo)), s(R.string.yahoo_summary), Prefs.yahoo(c)) {
             Prefs.setYahoo(c, it); newsDirty = true; reload() })
         if (!Prefs.yahoo(c)) return@scroll
+        priority("YAHOO")
         addView(Kit.switch(c, s(R.string.keep_offline), s(R.string.offline_summary), Prefs.yahooOffline(c)) { Prefs.setYahooOffline(c, it) })
     }
 
@@ -437,7 +451,8 @@ class SettingsActivity : AppCompatActivity() {
         val c = this@SettingsActivity
         val there = FeedsClient.available(c)
         addView(Kit.switch(c, s(R.string.use_source, s(R.string.feeds)), s(if (there) R.string.feeds_summary else R.string.feeds_missing),
-            Prefs.feeds(c) && there, enabled = there) { setNews(Prefs.FEEDS, it) })
+            Prefs.feeds(c) && there, enabled = there) { setNews(Prefs.FEEDS, it); reload() })
+        if (there && Prefs.feeds(c)) priority("FEEDS")
         if (there) addView(Kit.row(c, s(R.string.feeds_open), s(R.string.feeds_open_summary)) {
             runCatching { startActivity(packageManager.getLaunchIntentForPackage(FeedsClient.PACKAGE)!!) }
         })
@@ -476,11 +491,13 @@ class SettingsActivity : AppCompatActivity() {
         if (subs.isEmpty()) addView(Kit.note(c, s(R.string.web_feeds_none)))
         subs.forEach { sub ->
             val name = sub.title.ifBlank { sub.url }
-            addView(Kit.row(c, name, if (sub.offline) s(R.string.offline_on, sub.url) else sub.url, chevron = false) {
+            val by = "feed:" + sub.url
+            addView(Kit.row(c, name, listOf(priorityOf(by), if (sub.offline) s(R.string.offline_on, sub.url) else sub.url).filter { it.isNotEmpty() }.joinToString(" · "), chevron = false) {
                 Kit.Sheet.menu(c, name, listOf(
+                    Kit.Sheet.Item(s(R.string.priority)) { Kit.Sheet.choose(c, s(R.string.priority), levelNames(), level(by)) { setLevel(by, it) } },
                     Kit.Sheet.Item(s(if (sub.offline) R.string.offline_stop else R.string.keep_offline)) {
                         Subscriptions.put(c, sub.copy(offline = !sub.offline)); reload() },
-                    Kit.Sheet.Item(s(R.string.remove)) { Subscriptions.remove(c, sub.url); newsDirty = true; reload() }))
+                    Kit.Sheet.Item(s(R.string.remove)) { Subscriptions.remove(c, sub.url); Prefs.setPriority(c, by, 0); newsDirty = true; reload() }))
             })
         }
         addView(Kit.header(c, s(R.string.opml)))

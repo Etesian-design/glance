@@ -9,4 +9,8 @@
     <color name="divider">#DADADA</color>
     <color name="field">#FFFFFF</color>
     <color name="field_rim">#B4B4B8</color>
+    <color name="seg_top">#FAFAFA</color>
+    <color name="seg_bottom">#D6D6D8</color>
+    <color name="seg_line">#B4B4B8</color>
+    <color name="seg_text">#1A1A1A</color>
 </resources>

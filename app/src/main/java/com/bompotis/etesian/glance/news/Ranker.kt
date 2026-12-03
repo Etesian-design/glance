@@ -21,6 +21,9 @@ class Interests(
 ) {
     /** The keywords picked in Settings (not learnt, not saved here): their stories come first. */
     var wanted: List<String> = emptyList()
+    /** The sources' priorities from Settings ([Article.by] to +1 or -1). */
+    var priorities: Map<String, Int> = emptyMap()
+    fun priority(a: Article) = priorities[a.by] ?: 0
 
     fun opened(a: Article, now: Long = System.currentTimeMillis()) {
         decay(now)
@@ -99,6 +102,8 @@ object Ranker : Selection {
     const val NO_PICTURE = 0.4
     /** For you shows only stories with pictures, unless fewer than this have one. */
     const val MIN_FOR_YOU = 20
+    /** A high-priority source's story counts this much more, a low one's this much less. */
+    const val PRIORITY = 2.5
     private const val MAX_AGE_H = 72.0
     /** A story on one of the user's keywords counts this much more. */
     const val KEYWORD_BOOST = 2.5
@@ -138,7 +143,7 @@ object Ranker : Selection {
     fun cluster(articles: List<Article>): List<List<Article>> {
         val groups = ArrayList<MutableList<Article>>()
         val keys = ArrayList<Set<String>>()
-        for (a in articles.sortedWith(compareByDescending<Article> { it.top }.thenByDescending { it.time })) {
+        for (a in articles.sortedByDescending { it.time }) {
             val t = tokens(a.title)
             val i = groups.indices.firstOrNull { g -> groups[g][0].link == a.link || similarity(keys[g], t) >= SAME_STORY }
             if (i == null) { groups += mutableListOf(a); keys += t } else groups[i] += a
@@ -153,14 +158,15 @@ object Ranker : Selection {
         if (ageH > MAX_AGE_H) return 0.0
         val freshness = 0.5.pow(ageH / HALF_LIFE_H)
         // How many outlets cover it: a story everyone reports matters more than one outlet's piece.
+        // By half: only Google News lists outlets, and no source is favoured (owner 2026-12-03).
         val outlets = (group.map { it.source } + group.flatMap { it.coverage }).toSet().size
-        val coverage = 1 + ln(outlets.coerceAtLeast(1).toDouble())
+        val coverage = 1 + 0.5 * ln(outlets.coerceAtLeast(1).toDouble())
         val keywords = tokens(lead.title).sumOf { interests.keywords[it] ?: 0.0 }.coerceIn(-0.6, 0.8)
         val topic = group.mapNotNull { a -> interests.topics[a.topic] }.maxOrNull() ?: 0.0
         val source = group.maxOf { interests.sources[it.source] ?: 0.0 }
         val interest = exp(topic + source + keywords).coerceIn(0.3, 3.5)
-        // The user subscribed to it in Feeds; Google News put it in Top stories.
-        val chosen = (if (group.any { it.origin == Origin.FEEDS }) 1.25 else 1.0) * (if (group.any { it.top }) 1.3 else 1.0)
+        // The user's own priorities, and nothing else, set one source above another.
+        val chosen = PRIORITY.pow(group.maxOf { interests.priority(it) })
         // A keyword the user picked, in the headline or summary of any article on the story.
         val keyword = if (interests.wanted.isNotEmpty() && group.any { matchesKeyword(it, interests.wanted) }) KEYWORD_BOOST else 1.0
         val seen = if (group.any { it.link in interests.read }) 0.35 else 1.0
@@ -172,17 +178,21 @@ object Ranker : Selection {
     override fun select(articles: List<Article>, interests: Interests, now: Long): List<Story> {
         val scored = cluster(articles.filter { it.link !in interests.hidden })
             .map { g ->
-                // The lead: a Google pick first (it names the story), else the newest.
-                val lead = g.firstOrNull { it.top } ?: g.maxBy { it.time }
+                // The lead: from the source of highest priority, then the newest.
+                val lead = g.maxWith(compareBy<Article> { interests.priority(it) }.thenBy { it.time })
                 Triple(lead, g.filter { it !== lead }, score(g, interests, now))
             }
             .filter { it.third > 0 }
             .sortedByDescending { it.third }
 
-        // Top stories: what Google News' editors lead with (or, without it, the best overall), unread first.
-        val topPool = scored.filter { it.first.top }.ifEmpty { scored }
-        val top = topPool.sortedByDescending { if (it.first.link in interests.read) it.third * 0.5 else it.third }
-            .take(TOP_COUNT)
+        // Top stories: the best of every source, unread first; each repeat of a source counts for less.
+        val topPool = scored.toMutableList()
+        val top = ArrayList<Triple<Article, List<Article>, Double>>()
+        while (topPool.isNotEmpty() && top.size < TOP_COUNT) {
+            val best = topPool.maxBy { (lead, _, s) ->
+                s * (if (lead.link in interests.read) 0.5 else 1.0) * 0.8.pow(top.count { it.first.by == lead.by }) }
+            topPool.remove(best); top += best
+        }
         val others = scored.filter { t -> top.none { it.first.link == t.first.link } }
         // Stories with a picture; those without only to fill For you up to a screenful or two.
         val hasPicture = { t: Triple<Article, List<Article>, Double> -> t.first.image.isNotEmpty() || t.second.any { it.image.isNotEmpty() } }
@@ -201,7 +211,8 @@ object Ranker : Selection {
             }
             pool.remove(best)
             perSource.merge(best.first.source, 1, Int::plus)
-            perTopic.merge(best.first.topic, 1, Int::plus)
+            // only Google's stories have a topic: none is not a topic they all share
+            if (best.first.topic.isNotEmpty()) perTopic.merge(best.first.topic, 1, Int::plus)
             picked += Story(best.first, best.second, best.third, Section.FOR_YOU)
         }
         return top.map { Story(it.first, it.second, it.third, Section.TOP) } + picked

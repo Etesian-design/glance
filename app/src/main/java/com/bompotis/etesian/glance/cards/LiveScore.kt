@@ -18,7 +18,7 @@ object LiveScore {
     private val DAY = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
     class Game(val time: Long, val state: String, val clock: String, val t1: Team, val t2: Team, val s1: String,
-               val s2: String, val competition: String, val league: String = "")
+               val s2: String, val competition: String, val league: String = "", val name: String = "")
     class Team(val id: String, val name: String, val badge: String, val code: String = "")
 
     // A day's games serve every team followed: kept for a minute around now, for half a day otherwise.
@@ -57,7 +57,9 @@ object LiveScore {
                     eps.startsWith("Canc") || eps.startsWith("Postp") || eps.startsWith("Aband") -> "off"
                     else -> "in"
                 }
-                out += Game(time, state, eps, t1, t2, e.optString("Tr1"), e.optString("Tr2"), comp, st.optString("Ccd") + "/" + st.optString("Scd"))
+                out += Game(time, state, eps, t1, t2, e.optString("Tr1"), e.optString("Tr2"), comp, st.optString("Ccd") + "/" + st.optString("Scd"),
+                    // the competition's own name; [competition] is its country
+                    st.optString("Snm").ifEmpty { comp })
             }
         }
         return out
@@ -114,7 +116,7 @@ object LiveScore {
     fun matchesOf(f: Follow, games: List<Game>): List<Match> = games.filter { it.state != "off" && ("ls:${it.t1.id}" == f.id || "ls:${it.t2.id}" == f.id) }.map { g ->
         val home = "ls:${g.t1.id}" == f.id
         val ours = if (home) g.s1 else g.s2; val theirs = if (home) g.s2 else g.s1
-        Match(g.time, g.state, home, if (home) g.t2.name else g.t1.name, ours, theirs, g.clock, g.competition, if (home) g.t2.badge else g.t1.badge,
+        Match(g.time, g.state, home, if (home) g.t2.name else g.t1.name, ours, theirs, g.clock, g.name.ifEmpty { g.competition }, if (home) g.t2.badge else g.t1.badge,
             if (g.state == "post") (ours.toIntOrNull() ?: 0).compareTo(theirs.toIntOrNull() ?: 0).coerceIn(-1, 1) else 0,
             if (home) g.t1.code else g.t2.code, if (home) g.t2.code else g.t1.code, g.league)
     }.distinctBy { it.time to it.them }.sortedBy { it.time }

@@ -158,7 +158,7 @@
     <string name="fx_add">Follow %1$s → %2$s</string>
     <string name="fx_following">Following %1$s → %2$s</string>
     <string name="fx_same">Pick two different currencies</string>
-    <string name="news_sources_note">Glance mixes the stories of every source that is on, and shows the same story once.</string>
+    <string name="news_sources_note">Glance mixes the stories of every source that is on, and shows the same story once. All count the same unless you set a priority.</string>
     <string name="sources">Sources</string>
     <string name="on">On</string>
     <string name="off">Off</string>
@@ -214,9 +214,17 @@
     <string name="your_places">Your places</string>
     <string name="add_card">Add a card</string>
     <string name="add_card_summary">Teams, stocks, exchange rates, weather, sun and moon</string>
+    <string name="groups_all">Show all groups</string>
+    <string name="groups_own">Show only this group</string>
     <string name="tab_games">Games</string>
     <string name="tab_table">Table</string>
     <string name="competition">Competition</string>
     <string name="no_table">This competition has no table</string>
     <string name="try_again">Try again</string>
+    <string name="priority">Priority</string>
+    <string name="priority_high">High</string>
+    <string name="priority_normal">Normal</string>
+    <string name="priority_low">Low</string>
+    <string name="priority_x">%s priority</string>
+    <string name="priority_note">Stories from a high priority source come first; those from a low one move down.</string>
 </resources>

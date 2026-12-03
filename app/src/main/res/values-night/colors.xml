@@ -8,4 +8,8 @@
     <color name="divider">#333333</color>
     <color name="field">#262626</color>
     <color name="field_rim">#393839</color>
+    <color name="seg_top">#434343</color>
+    <color name="seg_bottom">#181818</color>
+    <color name="seg_line">#000000</color>
+    <color name="seg_text">#FFFFFF</color>
 </resources>

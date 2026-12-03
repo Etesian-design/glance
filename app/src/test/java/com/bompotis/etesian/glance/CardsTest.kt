@@ -80,4 +80,12 @@ class CardsTest {
             {"symbol":"x","quoteType":"OPTION"}]}""")
         assertEquals(1, l.size); assertEquals("Tesla, Inc. · NASDAQ", l[0].name)
     }
+
+    @Test fun liveScoreCompetitionByItsOwnName() {
+        val g = LiveScore.parseDay("""{"Stages":[{"Cnm":"Greece","Snm":"Basket League","Ccd":"greece","Scd":"basket-league","Events":[
+          {"Eid":"1","Esd":20261205153000,"Eps":"NS","T1":[{"ID":"1","Nm":"Aris"}],"T2":[{"ID":"2","Nm":"Vikos"}]}]}]}""")
+        assertEquals("Greece", g.single().competition)
+        val m = LiveScore.matchesOf(Follow(CardKind.TEAM, "ls:1", "Aris", "basketball", LiveScore.LEAGUE), g).single()
+        assertEquals("Basket League", m.competition); assertEquals("greece/basket-league", m.league)
+    }
 }

@@ -28,6 +28,8 @@ data class Article(
     val feed: String = "",
 ) {
     val id: String get() = link
+    /** The news source it came by, as Settings' priorities know it: a web feed by its URL. */
+    val by: String get() = if (feed.isNotEmpty()) "feed:$feed" else origin.name
 
     fun toJson(): JSONObject = JSONObject().put("title", title).put("source", source).put("link", link).put("time", time)
         .put("topic", topic).put("summary", summary).put("image", image).put("origin", origin.name).put("top", top)

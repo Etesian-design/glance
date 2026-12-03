@@ -47,6 +47,7 @@ class CardActivity : AppCompatActivity() {
     private var seq = 0
     private var tab = "games"
     private var league = ""
+    private var allGroups = false
     private var tables: Map<String, List<Table>?> = emptyMap()   // by competition; null: could not be read
     private val loading = HashSet<String>()
 
@@ -57,6 +58,7 @@ class CardActivity : AppCompatActivity() {
         follow = f
         range = savedInstanceState?.getString("range") ?: if (f.kind == CardKind.STOCK) "1D" else "1M"
         tab = savedInstanceState?.getString("tab") ?: "games"
+        allGroups = savedInstanceState?.getBoolean("allGroups") ?: false
         league = savedInstanceState?.getString("league").orEmpty()
         amount = savedInstanceState?.getString("amount") ?: "1"
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c(Ui.BACKGROUND)) }
@@ -73,7 +75,7 @@ class CardActivity : AppCompatActivity() {
         draw()
     }
 
-    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("range", range); out.putString("tab", tab); out.putString("league", league); out.putString("amount", amount) }
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putString("range", range); out.putString("tab", tab); out.putString("league", league); out.putBoolean("allGroups", allGroups); out.putString("amount", amount) }
 
     private val again = Runnable { fetch() }
     override fun onResume() { super.onResume(); if (::follow.isInitialized) fetch() }
@@ -175,7 +177,10 @@ class CardActivity : AppCompatActivity() {
             return
         }
         if (l.isEmpty() || l.all { it.rows.isEmpty() }) { page.addView(Kit.note(this, getString(R.string.no_table))); return }
-        l.forEach { t ->
+        // Several groups: the team's own, the others behind a button (owner 2026-12-03: "only showing part of the table")
+        val own = l.filter { t -> t.rows.any { it.id == follow.id } }.ifEmpty { l }
+        val some = own.size < l.size && !allGroups
+        (if (some) own else l).forEach { t ->
             page.addView(Kit.header(this, t.name))
             val draws = t.rows.any { it.drawn.isNotEmpty() }
             fun line(rank: String, name: String, cells: List<String>, row: Table.Row?): View = LinearLayout(this).apply {
@@ -202,6 +207,7 @@ class CardActivity : AppCompatActivity() {
                 })
             }
         }
+        if (own.size < l.size) page.addView(Kit.button(this, getString(if (some) R.string.groups_all else R.string.groups_own)) { allGroups = some; draw() })
     }
 
     /** The game that matters: both sides, home first, the score (or the time) between them. */
