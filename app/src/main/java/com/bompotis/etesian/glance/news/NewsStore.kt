@@ -107,8 +107,9 @@ object NewsStore {
                 jobs += fetchers.submit<List<Article>> { GoogleNews.articles(get(GoogleNews.topicUrl(t, edition)), t, top = false) }
             }
         }
-        // The user's keywords: Google News searches, in the same edition.
-        Prefs.keywords(ctx).forEach { k ->
+        // The user's keywords: Google News searches, in the same edition. Never with Google News off (2026-12-03): the
+        // keywords then only put matching stories from the other sources first.
+        if (Prefs.googleNews(ctx)) Prefs.keywords(ctx).forEach { k ->
             jobs += fetchers.submit<List<Article>> { GoogleNews.articles(get(GoogleNews.searchUrl(k, edition)), "", top = false).take(20) }
         }
         if (Prefs.yahoo(ctx)) jobs += fetchers.submit<List<Article>> { Yahoo.articles(get(Yahoo.URL)) }

@@ -14,8 +14,8 @@ object Markets {
         val a = JSONObject(body).optJSONArray("quotes") ?: return emptyList()
         return (0 until a.length()).map { a.getJSONObject(it) }
             .filter { it.optString("quoteType") in setOf("EQUITY", "INDEX", "ETF", "MUTUALFUND", "CRYPTOCURRENCY", "FUTURE") }
-            .map { q -> Follow(CardKind.STOCK, q.getString("symbol"), q.optString("shortname").ifEmpty { q.optString("longname") }
-                .ifEmpty { q.getString("symbol") } + " · " + q.optString("exchDisp")) }
+            .map { q -> Follow(CardKind.STOCK, q.getString("symbol"), q.optString("longname").ifEmpty { q.optString("shortname") }
+                .ifEmpty { q.getString("symbol") }.replace(Regex("\\s+"), " ").trim() + " · " + q.optString("exchDisp")) }
     }
 
     fun stock(f: Follow): Card = parseChart(f, Net.text("https://query1.finance.yahoo.com/v8/finance/chart/" +

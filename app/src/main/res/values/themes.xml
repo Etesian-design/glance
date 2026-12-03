@@ -10,7 +10,7 @@
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
     </style>
-    <style name="Theme.Glance.Settings" parent="Theme.AppCompat.DayNight">
+    <style name="Theme.Glance.Settings" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="colorAccent">@color/accent</item>
         <item name="colorPrimary">@color/surface</item>
         <item name="android:windowBackground">@color/background</item>
