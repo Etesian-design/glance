@@ -60,7 +60,8 @@ object CardsStore {
         io.execute {
             val old = cards(app).associateBy { it.key }
             val fresh = follows(app).mapNotNull { f ->
-                runCatching { when (f.kind) { CardKind.TEAM -> Sports.card(f); CardKind.STOCK -> Markets.stock(f); CardKind.FX -> Markets.fx(f) } }
+                runCatching { when (f.kind) { CardKind.TEAM -> Sports.card(f); CardKind.STOCK -> Markets.stock(f); CardKind.FX -> Markets.fx(f)
+                    CardKind.WEATHER -> Sky.weather(f); CardKind.SUN -> Sky.sunCard(f, now); CardKind.MOON -> Sky.moonCard(f, now) } }
                     .onFailure { Log.w(TAG, "${f.key}: $it") }.getOrNull()?.copy(ball = f.ball, flag = f.flag) ?: old[f.key]   // offline: the last one stays
             }
             synchronized(this) { cards = fresh }
@@ -84,6 +85,12 @@ object CardsStore {
     fun follow(ctx: Context, key: String): Follow? = follows(ctx).firstOrNull { it.key == key } ?: cards(ctx).firstOrNull { it.key == key }
         ?.let { c -> Follow(c.kind, key.substringAfter(":"), c.title, image = c.image) }
 
+    /** A team's table in one competition, from the web (off the main thread). */
+    fun tables(f: Follow, league: String): List<Table> {
+        if (System.currentTimeMillis() < fixtureUntil) return details?.optJSONObject(f.key)?.optJSONArray("tables")?.let { Table.fromJson(it) }.orEmpty()
+        return Sports.tables(f, league)
+    }
+
     /** A card's page, from the web (off the main thread). */
     fun detail(f: Follow, range: String): Detail {
         if (System.currentTimeMillis() < fixtureUntil) return details?.optJSONObject(f.key)?.let { Detail.fromJson(it) } ?: Detail()
@@ -91,6 +98,9 @@ object CardsStore {
             CardKind.TEAM -> Detail(matches = Sports.matches(f))
             CardKind.STOCK -> Markets.history(f, range)
             CardKind.FX -> Markets.rates(f, range)
+            CardKind.WEATHER -> Sky.weatherPage(f)
+            CardKind.SUN -> Sky.sunPage(f, System.currentTimeMillis())
+            CardKind.MOON -> Sky.moonPage(System.currentTimeMillis())
         }
     }
 

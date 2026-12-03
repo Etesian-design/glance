@@ -62,4 +62,33 @@ class TeamsTest {
         val r = Markets.parseRates(Follow(CardKind.FX, "EUR/USD", "x"), """{"rates":{"2026-12-02":{"USD":1.2},"2026-12-01":{"USD":1.1}}}""")
         assertEquals(listOf(1.1, 1.2), r.points.map { it.second })
     }
+
+    /** Home first whoever is followed, short names, flags on their own sides. */
+    @Test fun cardIsHomeThenAway() {
+        val now = 1_800_000_000_000L
+        val f = t("455", "Greece · Men's soccer team", "soccer")
+        val c = Match.card(f, "Greece", "", listOf(Match(now - 7_200_000, "post", false, "Serbia", "1", "0", result = 1, ourCode = "GRE", theirCode = "SRB")), now)
+        assertEquals("SRB - GRE", c.title); assertEquals("0 – 1", c.value); assertEquals("FT", c.detail); assertEquals(1, c.trend)
+        assertEquals(Nations.flag("RS"), c.left); assertEquals(Nations.flag("GR"), c.right)
+        val live = Match.card(f, "Greece", "", listOf(Match(now, "in", true, "Serbia", "0", "0", "63")), now)
+        assertEquals("GRE - SER", live.title); assertEquals("63'", live.detail); assertTrue(live.live)
+        assertEquals("LIV", Match.code("Liverpool")); assertEquals("PAOK", Match.code("PAOK"))
+    }
+
+    @Test fun tablesFromBothServices() {
+        val e = Sports.parseTables("""{"children":[{"name":"2026-27 Greek Super League","standings":{"entries":[
+          {"team":{"id":"435","displayName":"Olympiacos"},"stats":[{"name":"rank","displayValue":"2"},{"name":"gamesPlayed","displayValue":"12"},{"name":"points","displayValue":"30"},{"name":"wins","displayValue":"10"},{"name":"ties","displayValue":"0"},{"name":"losses","displayValue":"2"}]},
+          {"team":{"id":"443","displayName":"Panathinaikos"},"note":{"color":"#B5E7CE","description":"Championship playoffs"},"stats":[{"name":"rank","displayValue":"1"},{"name":"points","displayValue":"33"}]}]}}]}""").single()
+        assertEquals(listOf("443", "435"), e.rows.map { it.id }); assertEquals("30", e.rows[1].points)
+        assertEquals(0xFFB5E7CE.toInt(), e.rows[0].color)
+        val l = LiveScore.parseTables("""{"Stages":[{"Snm":"Basket League","LeagueTable":{"L":[{"Tables":[{"LTT":1,"team":[
+          {"rnk":1,"Tid":"1965","Tnm":"PAOK","pld":8,"winn":"8","lstn":"0","drwn":"0","gd":86,"ptsn":"16"}]},{"LTT":2,"team":[]}]}]}}]}""").single()
+        assertEquals("ls:1965", l.rows[0].id); assertEquals("+86", l.rows[0].diff); assertEquals("", l.rows[0].drawn)
+    }
+
+    @Test fun friendliesHaveNoTable() {
+        val now = 1_800_000_000_000L
+        fun m(dt: Long, l: String) = Match(now + dt * 86_400_000L, "pre", true, "X", "", "", league = l, competition = l)
+        assertEquals(listOf("gre.1", "uefa.europa"), Sports.competitions(listOf(m(5, "uefa.europa"), m(2, "gre.1"), m(1, "club.friendly"), m(-3, "gre.1")), now).map { it.first })
+    }
 }

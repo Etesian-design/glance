@@ -25,7 +25,7 @@ class GlanceProvider : ContentProvider() {
         const val AUTHORITY = "com.bompotis.etesian.glance"
         const val PERMISSION = "com.bompotis.etesian.glance.permission.READ"
         val NEWS: Uri = Uri.parse("content://$AUTHORITY/news")
-        val CARD_COLUMNS = arrayOf("key", "kind", "title", "value", "detail", "trend", "live", "image", "link", "ball", "flag")
+        val CARD_COLUMNS = arrayOf("key", "kind", "title", "value", "detail", "trend", "live", "image", "link", "ball", "flag", "left", "right")
         val COLUMNS = arrayOf("section", "title", "source", "link", "time", "topic", "summary", "image", "outlets", "open")
     }
 
@@ -36,7 +36,7 @@ class GlanceProvider : ContentProvider() {
         val ctx = context!!
         if (uri.lastPathSegment == "cards") return MatrixCursor(CARD_COLUMNS).apply {
             com.bompotis.etesian.glance.cards.CardsStore.cards(ctx).forEach { c ->
-                addRow(arrayOf<Any>(c.key, c.kind.name, c.title, c.value, c.detail, c.trend, if (c.live) 1 else 0, c.image, c.link, c.ball, c.flag))
+                addRow(arrayOf<Any>(c.key, c.kind.name, c.title, c.value, c.detail, c.trend, if (c.live) 1 else 0, c.image, c.link, c.ball, c.flag, c.left, c.right))
             }
             extras = Bundle().apply { putBoolean("carousel", Prefs.carousel(ctx)) }
             setNotificationUri(ctx.contentResolver, com.bompotis.etesian.glance.cards.CardsStore.URI)

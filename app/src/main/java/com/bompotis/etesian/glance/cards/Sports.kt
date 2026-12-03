@@ -93,14 +93,59 @@ object Sports {
                 st?.optString("shortDetail").orEmpty(),
                 e.optJSONObject("league")?.let { it.optString("name").ifEmpty { it.optString("abbreviation") } } ?: e.optJSONObject("seasonType")?.optString("name").orEmpty(),
                 tt?.optJSONArray("logos")?.optJSONObject(0)?.optString("href") ?: tt?.optString("logo").orEmpty(),
-                when { us.optBoolean("winner") -> 1; them.optBoolean("winner") -> -1; else -> 0 })
+                when { us.optBoolean("winner") -> 1; them.optBoolean("winner") -> -1; else -> 0 },
+                us.optJSONObject("team")?.optString("abbreviation").orEmpty(), tt?.optString("abbreviation").orEmpty(),
+                e.optJSONObject("league")?.optString("slug")?.ifEmpty { null } ?: f.league.takeIf { it != "all" }.orEmpty())
         }
         return out
+    }
+
+    /** The competitions with a table the team plays in, the one it plays next (or last played) first: code to name. */
+    fun competitions(l: List<Match>, now: Long): List<Pair<String, String>> = l.filter { it.league.isNotEmpty() && !Regex("friendly", RegexOption.IGNORE_CASE).containsMatchIn(it.league + it.competition) }
+        .filter { kotlin.math.abs(it.time - now) < 120 * 86_400_000L }
+        .sortedBy { if (it.time >= now) it.time - now else (now - it.time) * 2 }.distinctBy { it.league }.map { it.league to it.competition }
+
+    /** A competition's tables; only the team's own group where it has several. */
+    fun tables(f: Follow, league: String): List<Table> {
+        val all = if (f.league == LiveScore.LEAGUE) LiveScore.tables(f.sport, league)
+            else parseTables(Net.text("https://site.api.espn.com/apis/v2/sports/${f.sport}/$league/standings").first)
+        return all.filter { t -> t.rows.any { it.id == f.id } }.ifEmpty { all }
+    }
+
+    fun parseTables(body: String): List<Table> {
+        val out = ArrayList<Table>()
+        fun walk(n: JSONObject) {
+            val e = n.optJSONObject("standings")?.optJSONArray("entries")
+            if (e != null && e.length() > 0) {
+                val rows = (0 until e.length()).map { i ->
+                    val o = e.getJSONObject(i); val t = o.getJSONObject("team"); val st = o.optJSONArray("stats")
+                    val v = HashMap<String, String>()
+                    if (st != null) for (k in 0 until st.length()) st.getJSONObject(k).let { v[it.optString("name")] = it.optString("displayValue") }
+                    val soccer = "rank" in v
+                    fun n(k: String) = v[k]?.toIntOrNull() ?: 0
+                    Table.Row(n(if (soccer) "rank" else "playoffSeed"), t.optString("id"), t.optString("shortDisplayName").ifEmpty { t.optString("displayName") },
+                        t.optJSONArray("logos")?.optJSONObject(0)?.optString("href").orEmpty(),
+                        v["gamesPlayed"] ?: "${n("wins") + n("losses") + n("ties")}", v["wins"].orEmpty(), if (soccer || "ties" in v) v["ties"].orEmpty() else "", v["losses"].orEmpty(),
+                        v["pointDifferential"].orEmpty(), if (soccer) v["points"].orEmpty() else v["winPercent"].orEmpty(),
+                        o.optJSONObject("note")?.optString("color")?.removePrefix("#")?.toLongOrNull(16)?.let { (it or 0xFF000000).toInt() } ?: 0,
+                        o.optJSONObject("note")?.optString("description").orEmpty())
+                }
+                // without a rank of its own: by wins
+                out += Table(n.optString("name"), if (rows.all { it.rank > 0 }) rows.sortedBy { it.rank } else rows.sortedByDescending { it.won.toIntOrNull() ?: 0 }
+                    .mapIndexed { i, r -> Table.Row(i + 1, r.id, r.name, r.badge, r.played, r.won, r.drawn, r.lost, r.diff, r.points, r.color, r.note) })
+            }
+            n.optJSONArray("children")?.let { c -> for (i in 0 until c.length()) walk(c.getJSONObject(i)) }
+        }
+        walk(JSONObject(body)); return out
     }
 
     private fun iso(s: String): Long? = listOf("yyyy-MM-dd'T'HH:mm'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'").firstNotNullOfOrNull { p ->
         runCatching { SimpleDateFormat(p, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(s)!!.time }.getOrNull()
     }
+
+    /** For a card: "19:30" today, "Sat 19:30" within the week, "12 Dec". */
+    fun brief(t: Long, now: Long, tz: TimeZone = TimeZone.getDefault()): String = when_(t, now, tz).removePrefix("Today ").let {
+        if (it.startsWith("Tomorrow ")) SimpleDateFormat("EEE", Locale.getDefault()).apply { timeZone = tz }.format(t) + it.removePrefix("Tomorrow") else it }
 
     /** "Today 19:30", "Tomorrow 21:00", "Sat 19:30", "12 Dec". */
     fun when_(t: Long, now: Long, tz: TimeZone = TimeZone.getDefault()): String {

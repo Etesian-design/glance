@@ -18,8 +18,8 @@ object LiveScore {
     private val DAY = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
     class Game(val time: Long, val state: String, val clock: String, val t1: Team, val t2: Team, val s1: String,
-               val s2: String, val competition: String)
-    class Team(val id: String, val name: String, val badge: String)
+               val s2: String, val competition: String, val league: String = "")
+    class Team(val id: String, val name: String, val badge: String, val code: String = "")
 
     // A day's games serve every team followed: kept for a minute around now, for half a day otherwise.
     private val days = object : LinkedHashMap<String, Pair<Long, List<Game>>>(32, 0.75f, true) {
@@ -46,7 +46,7 @@ object LiveScore {
             for (j in 0 until ev.length()) {
                 val e = ev.getJSONObject(j)
                 fun team(k: String) = e.optJSONArray(k)?.optJSONObject(0)?.let {
-                    Team(it.optString("ID"), it.optString("Nm"), it.optString("Img").takeIf { s -> s.isNotEmpty() }?.let { s -> BADGES + s }.orEmpty())
+                    Team(it.optString("ID"), it.optString("Nm"), it.optString("Img").takeIf { s -> s.isNotEmpty() }?.let { s -> BADGES + s }.orEmpty(), it.optString("Abr"))
                 }
                 val t1 = team("T1") ?: continue; val t2 = team("T2") ?: continue
                 val time = runCatching { fmt.parse(e.optString("Esd"))!!.time }.getOrNull() ?: continue
@@ -57,7 +57,7 @@ object LiveScore {
                     eps.startsWith("Canc") || eps.startsWith("Postp") || eps.startsWith("Aband") -> "off"
                     else -> "in"
                 }
-                out += Game(time, state, eps, t1, t2, e.optString("Tr1"), e.optString("Tr2"), comp)
+                out += Game(time, state, eps, t1, t2, e.optString("Tr1"), e.optString("Tr2"), comp, st.optString("Ccd") + "/" + st.optString("Scd"))
             }
         }
         return out
@@ -92,11 +92,31 @@ object LiveScore {
             .flatMap { runCatching { day(f.sport, it) }.getOrDefault(emptyList()) }.let { matchesOf(f, it) }
     }
 
+    fun tables(sport: String, league: String) = parseTables(Net.text("https://prod-public-api.livescore.com/v1/api/app/stage/$sport/$league/0?MD=1").first)
+    /** Each group's whole table (type 1; the others are home and away). */
+    fun parseTables(body: String): List<Table> {
+        val stages = JSONObject(body).optJSONArray("Stages") ?: return emptyList()
+        return (0 until stages.length()).map { stages.getJSONObject(it) }.flatMap { st ->
+            val l = st.optJSONObject("LeagueTable")?.optJSONArray("L") ?: return@flatMap emptyList()
+            (0 until l.length()).mapNotNull { i -> l.getJSONObject(i).optJSONArray("Tables") }.mapNotNull { t ->
+                (0 until t.length()).map { t.getJSONObject(it) }.let { a -> a.firstOrNull { it.optInt("LTT") == 1 } ?: a.firstOrNull() }
+            }.map { t ->
+                val a = t.getJSONArray("team")
+                Table(t.optString("name").ifEmpty { st.optString("Snm") }, (0 until a.length()).map { a.getJSONObject(it) }.map { r ->
+                    val gd = r.optInt("gd")
+                    Table.Row(r.optInt("rnk"), "ls:" + r.optString("Tid"), r.optString("Tnm"), r.optString("Img").let { if (it.isEmpty()) "" else BADGES + it },
+                        r.optString("pld"), r.optString("winn"), if (st.optInt("hasDraw", 0) == 1 || r.optInt("drw") > 0) r.optString("drwn") else "", r.optString("lstn"), if (gd > 0) "+$gd" else "$gd", r.optString("ptsn"))
+                })
+            }
+        }
+    }
+
     fun matchesOf(f: Follow, games: List<Game>): List<Match> = games.filter { it.state != "off" && ("ls:${it.t1.id}" == f.id || "ls:${it.t2.id}" == f.id) }.map { g ->
         val home = "ls:${g.t1.id}" == f.id
         val ours = if (home) g.s1 else g.s2; val theirs = if (home) g.s2 else g.s1
         Match(g.time, g.state, home, if (home) g.t2.name else g.t1.name, ours, theirs, g.clock, g.competition, if (home) g.t2.badge else g.t1.badge,
-            if (g.state == "post") (ours.toIntOrNull() ?: 0).compareTo(theirs.toIntOrNull() ?: 0).coerceIn(-1, 1) else 0)
+            if (g.state == "post") (ours.toIntOrNull() ?: 0).compareTo(theirs.toIntOrNull() ?: 0).coerceIn(-1, 1) else 0,
+            if (home) g.t1.code else g.t2.code, if (home) g.t2.code else g.t1.code, g.league)
     }.distinctBy { it.time to it.them }.sortedBy { it.time }
 
     fun cardOf(f: Follow, games: List<Game>, now: Long): Card = Match.card(f, f.name.substringBefore(" · "),

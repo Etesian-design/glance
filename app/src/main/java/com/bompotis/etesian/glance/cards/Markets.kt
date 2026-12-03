@@ -28,9 +28,11 @@ object Markets {
         val prev = m.optDouble("chartPreviousClose", m.optDouble("previousClose", price))
         val ch = price - prev; val pct = if (prev != 0.0) ch / prev * 100 else 0.0
         val sign = if (ch > 0) "+" else if (ch < 0) "−" else ""
-        return Card(f.key, CardKind.STOCK, f.id, num(price), "$sign${num(kotlin.math.abs(ch), 2)} ($sign${String.format(Locale.US, "%.2f", kotlin.math.abs(pct))}%)",
-            trend = ch.compareTo(0.0).coerceIn(-1, 1), link = "https://finance.yahoo.com/quote/" + URLEncoder.encode(f.id, "UTF-8"),
-            time = m.optLong("regularMarketTime") * 1000)
+        // an index, a coin or a commodity by its name, a company by its symbol
+        val name = f.name.substringBefore(" · ")
+        val short = if (Regex("[\\^=]|-USD$").containsMatchIn(f.id) && name.length <= 14) name else f.id.removePrefix("^")
+        return Card(f.key, CardKind.STOCK, short, num(price), "$sign${String.format(Locale.US, "%.2f", kotlin.math.abs(pct))}%",
+            trend = ch.compareTo(0.0).coerceIn(-1, 1), time = m.optLong("regularMarketTime") * 1000)
     }
 
     /** A price over time: [range] one of [STOCK_RANGES]; the figures under it. */
@@ -87,8 +89,8 @@ object Markets {
         val before = if (days.size > 1) rates.getJSONObject(days[days.size - 2]).getDouble(to) else now
         val ch = now - before; val pct = if (before != 0.0) ch / before * 100 else 0.0
         val sign = if (ch > 0) "+" else if (ch < 0) "−" else ""
-        return Card(f.key, CardKind.FX, "$from → $to", num(now, 4), "$sign${String.format(Locale.US, "%.2f", kotlin.math.abs(pct))}% · ECB",
-            trend = ch.compareTo(0.0).coerceIn(-1, 1), link = "https://www.xe.com/currencyconverter/convert/?Amount=1&From=$from&To=$to")
+        return Card(f.key, CardKind.FX, "$from - $to", num(now, 4), "$sign${String.format(Locale.US, "%.2f", kotlin.math.abs(pct))}%",
+            trend = ch.compareTo(0.0).coerceIn(-1, 1), left = Nations.flag(from.take(2)), right = Nations.flag(to.take(2)))
     }
 
     /** 12,345 · 351.38 · 4.125; [places] fixed when given (rates). */

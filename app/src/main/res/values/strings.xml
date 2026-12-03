@@ -7,7 +7,7 @@
     <string name="search">Search</string>
     <string name="news">News</string>
     <string name="cards">Cards</string>
-    <string name="cards_none">None yet: add a team, a stock or an exchange rate</string>
+    <string name="cards_none">None yet</string>
     <string name="add_team">Add a team</string>
     <string name="add_team_summary">Clubs and national sides: the next game, the live score, the result</string>
     <string name="add_stock">Add a stock or index</string>
@@ -192,8 +192,6 @@
     <string name="no_games">No games found around now</string>
     <string name="games_next">Next games</string>
     <string name="games_last">Results</string>
-    <string name="game_home">%1$s (home)</string>
-    <string name="game_away">%1$s (away)</string>
     <string name="full_time">Full time</string>
     <string name="card_source">From %1$s</string>
     <string name="ecb">the European Central Bank</string>
@@ -202,4 +200,23 @@
     <string name="convert">Convert</string>
     <string name="amount">Amount</string>
     <string name="in_the_news">In the news</string>
+    <string name="weather">Weather</string>
+    <string name="add_weather">Add weather</string>
+    <string name="add_weather_summary">The temperature now and the day\'s high and low, for any place</string>
+    <string name="sun">Sunrise and sunset</string>
+    <string name="add_sun">Add sunrise and sunset</string>
+    <string name="add_sun_summary">Whichever comes next, for any place</string>
+    <string name="moon">Moon</string>
+    <string name="add_moon">Full moon</string>
+    <string name="add_moon_summary">The moon\'s phase and the next full moon</string>
+    <string name="place_hint">Search for a town or city</string>
+    <string name="place_note">Tap a place to follow it; tap again to stop.</string>
+    <string name="your_places">Your places</string>
+    <string name="add_card">Add a card</string>
+    <string name="add_card_summary">Teams, stocks, exchange rates, weather, sun and moon</string>
+    <string name="tab_games">Games</string>
+    <string name="tab_table">Table</string>
+    <string name="competition">Competition</string>
+    <string name="no_table">This competition has no table</string>
+    <string name="try_again">Try again</string>
 </resources>

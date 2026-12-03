@@ -139,7 +139,10 @@ class SettingsActivity : AppCompatActivity() {
         "cards" -> cards()
         "teams" -> teams()
         "stocks" -> stocks()
+        "add" -> addCard()
         "fx" -> fx()
+        "weather" -> places(R.string.weather, CardKind.WEATHER)
+        "sun" -> places(R.string.sun, CardKind.SUN)
         "news" -> newsSources()
         "google" -> google()
         "yahoo" -> yahoo()
@@ -223,10 +226,7 @@ class SettingsActivity : AppCompatActivity() {
         val list = CardsStore.follows(c)
         addView(Kit.switch(c, s(R.string.carousel), s(R.string.carousel_summary), Prefs.carousel(c)) {
             Prefs.of(c).edit().putBoolean(Prefs.CAROUSEL, it).apply(); contentResolver.notifyChange(CardsStore.URI, null) })
-        addView(Kit.header(c, s(R.string.add)))
-        addView(Kit.row(c, s(R.string.add_team), s(R.string.add_team_summary)) { open("teams") })
-        addView(Kit.row(c, s(R.string.add_stock), s(R.string.add_stock_summary)) { open("stocks") })
-        addView(Kit.row(c, s(R.string.add_fx), s(R.string.add_fx_summary)) { open("fx") })
+        addView(Kit.row(c, s(R.string.add_card), s(R.string.add_card_summary)) { open("add") })
         addView(Kit.header(c, s(R.string.following)))
         if (list.isEmpty()) addView(Kit.note(c, s(R.string.cards_none)))
         list.forEachIndexed { i, f ->
@@ -239,9 +239,24 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    /** Every kind of card, on a page of its own: the Cards page keeps room for the ones followed. */
+    private fun addCard() = scroll(s(R.string.add_card)) {
+        val c = this@SettingsActivity
+        addView(Kit.row(c, s(R.string.add_team), s(R.string.add_team_summary)) { open("teams") })
+        addView(Kit.row(c, s(R.string.add_stock), s(R.string.add_stock_summary)) { open("stocks") })
+        addView(Kit.row(c, s(R.string.add_fx), s(R.string.add_fx_summary)) { open("fx") })
+        addView(Kit.row(c, s(R.string.add_weather), s(R.string.add_weather_summary)) { open("weather") })
+        addView(Kit.row(c, s(R.string.add_sun), s(R.string.add_sun_summary)) { open("sun") })
+        val moon = Follow(CardKind.MOON, "moon", s(R.string.moon))
+        addView(Kit.tick(c, s(R.string.add_moon), s(R.string.add_moon_summary), followed(moon)) { toggle(moon); reload() })
+    }
+
     private fun kindLine(f: Follow) = when (f.kind) {
         CardKind.TEAM -> teamLine(f).second
         CardKind.STOCK -> f.id + (f.name.substringAfter(" · ", "").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
+        CardKind.WEATHER -> s(R.string.weather)
+        CardKind.SUN -> s(R.string.sun)
+        CardKind.MOON -> s(R.string.add_moon_summary)
         CardKind.FX -> f.flag.replace(" ", " → ") + "  ${Picks.currencyName(f.id.substringBefore("/"))} → ${Picks.currencyName(f.id.substringAfter("/"))}"
     }
 
@@ -322,6 +337,15 @@ class SettingsActivity : AppCompatActivity() {
         follows(s(R.string.following), CardsStore.follows(this@SettingsActivity).filter { it.kind == CardKind.STOCK && it.key !in known }, ::stockLine)
         Picks.STOCKS.forEach { g -> follows(g.title, g.items, ::stockLine) }
     }, search = { Markets.search(it) }, line = ::stockLine)
+
+    /** A place, for its weather or its sun: searched for; before that, the places followed, also by the other kind. */
+    private fun places(title: Int, kind: CardKind): View {
+        fun line(f: Follow) = (f.name.substringBefore(" · ") + " " + f.flag).trim() to f.name.substringAfter(" · ", "")
+        return picker(s(title), s(R.string.place_hint), s(R.string.place_note), idle = {
+            follows(s(R.string.your_places), CardsStore.follows(this@SettingsActivity).filter { it.kind == CardKind.WEATHER || it.kind == CardKind.SUN }
+                .map { it.copy(kind = kind) }.distinctBy { it.id }, ::line)
+        }, search = { com.bompotis.etesian.glance.cards.Sky.places(it, kind) }, line = ::line)
+    }
 
     // Exchange rates: popular pairs for the phone's currency, or any two the ECB publishes.
     private var fxFrom = ""
