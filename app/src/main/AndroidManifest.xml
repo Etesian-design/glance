@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.ACCESS_SHORTCUTS" />
     <uses-permission android:name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
     <uses-permission android:name="com.bompotis.etesian.glance.permission.READ" />
+    <!-- The weather place set in Etesian Settings (signature: only Glance built into the ROM gets it). -->
+    <uses-permission android:name="com.bompotis.etesian.launcher.permission.WEATHER_PLACE" />
 
     <queries>
         <intent>

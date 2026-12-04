@@ -342,7 +342,12 @@ class SettingsActivity : AppCompatActivity() {
     private fun places(title: Int, kind: CardKind): View {
         fun line(f: Follow) = (f.name.substringBefore(" · ") + " " + f.flag).trim() to f.name.substringAfter(" · ", "")
         return picker(s(title), s(R.string.place_hint), s(R.string.place_note), idle = {
-            follows(s(R.string.your_places), CardsStore.follows(this@SettingsActivity).filter { it.kind == CardKind.WEATHER || it.kind == CardKind.SUN }
+            // Built into Etesian: the place set in Etesian Settings, as one card that follows it; a new place is searched for.
+            if (kind == CardKind.WEATHER) com.bompotis.etesian.glance.cards.EtesianPlace.follow(this@SettingsActivity)?.let { f ->
+                addView(Kit.header(this@SettingsActivity, s(R.string.etesian_place)))
+                addView(followRow(f, f.name.substringBefore(" · "), s(R.string.etesian_place_summary)))
+            }
+            follows(s(R.string.your_places), CardsStore.follows(this@SettingsActivity).filter { (it.kind == CardKind.WEATHER || it.kind == CardKind.SUN) && it.id != com.bompotis.etesian.glance.cards.EtesianPlace.ID }
                 .map { it.copy(kind = kind) }.distinctBy { it.id }, ::line)
         }, search = { com.bompotis.etesian.glance.cards.Sky.places(it, kind) }, line = ::line)
     }

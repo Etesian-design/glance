@@ -58,6 +58,7 @@ object CardsStore {
         if (!force && now - fetched < (if (busy) 2 else 10) * 60_000L) return
         fetched = now
         io.execute {
+            if (follows(app).any { it.id == EtesianPlace.ID }) EtesianPlace.read(app)
             val old = cards(app).associateBy { it.key }
             val fresh = follows(app).mapNotNull { f ->
                 runCatching { when (f.kind) { CardKind.TEAM -> Sports.card(f); CardKind.STOCK -> Markets.stock(f); CardKind.FX -> Markets.fx(f)
@@ -82,7 +83,7 @@ object CardsStore {
     @Volatile private var details: JSONObject? = null
     fun detailFixture(json: String) { details = JSONObject(json) }
 
-    fun follow(ctx: Context, key: String): Follow? = follows(ctx).firstOrNull { it.key == key } ?: cards(ctx).firstOrNull { it.key == key }
+    fun follow(ctx: Context, key: String): Follow? = also { if (key.endsWith(":" + EtesianPlace.ID)) EtesianPlace.read(ctx) }.follows(ctx).firstOrNull { it.key == key } ?: cards(ctx).firstOrNull { it.key == key }
         ?.let { c -> Follow(c.kind, key.substringAfter(":"), c.title, image = c.image) }
 
     /** A team's table in one competition, from the web (off the main thread). */

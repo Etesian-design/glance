@@ -212,6 +212,8 @@
     <string name="place_hint">Search for a town or city</string>
     <string name="place_note">Tap a place to follow it; tap again to stop.</string>
     <string name="your_places">Your places</string>
+    <string name="etesian_place">Etesian location</string>
+    <string name="etesian_place_summary">Set in Etesian Settings; follows it when it changes</string>
     <string name="add_card">Add a card</string>
     <string name="add_card_summary">Teams, stocks, exchange rates, weather, sun and moon</string>
     <string name="groups_all">Show all groups</string>

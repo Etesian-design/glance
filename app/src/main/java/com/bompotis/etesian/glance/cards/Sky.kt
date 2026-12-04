@@ -30,9 +30,9 @@ object Sky {
                 p.optString("timezone"), country = p.optString("country_code"))
         }
     }
-    private fun place(f: Follow) = f.name.substringBefore(" · ")
+    private fun place(f: Follow) = if (f.id == EtesianPlace.ID) EtesianPlace.last?.name ?: f.name.substringBefore(" · ") else f.name.substringBefore(" · ")
     private fun zone(f: Follow): ZoneId = runCatching { ZoneId.of(f.sport) }.getOrDefault(ZoneId.systemDefault())
-    private fun at(f: Follow) = f.id.split(",").map { it.toDouble() }
+    private fun at(f: Follow) = if (f.id == EtesianPlace.ID) EtesianPlace.last!!.let { listOf(it.lat, it.lon) } else f.id.split(",").map { it.toDouble() }
     private fun hm(t: Long, z: ZoneId) = DateTimeFormatter.ofPattern("HH:mm").withZone(z).format(Instant.ofEpochMilli(t))
 
     // ── Weather ──
