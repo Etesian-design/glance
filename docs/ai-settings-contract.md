@@ -1,0 +1,67 @@
+# AI settings in Etesian Settings
+
+Glance keeps its own AI settings (Settings → AI) until Etesian Settings offers them. Once Etesian Settings has the
+provider below, Glance uses its settings instead of its own. It does not copy them, and its AI page shows them read-only
+with a line saying they are managed in Etesian Settings. This page describes what Etesian Settings has to provide.
+
+## Provider
+
+| | |
+|---|---|
+| Authority | `com.bompotis.etesian.settings.ai` |
+| Read permission | `com.bompotis.etesian.settings.permission.AI`, `protectionLevel="signature"` (Glance built into the ROM holds it) |
+| Exported | yes, guarded by the permission above; no write permission (Glance only reads) |
+
+Glance uses these settings when `PackageManager.resolveContentProvider("com.bompotis.etesian.settings.ai")` finds the
+provider and Glance has been granted the permission. Otherwise it uses its own settings.
+
+## `content://com.bompotis.etesian.settings.ai/backends`
+
+One row per backend, in the order they should be listed.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | text | Stable and unique. Chats remember the backend by this id |
+| `provider` | text | A preset id: `openai`, `anthropic`, `nous`, `openrouter`, `ollama`, `open_webui`, `openai_compatible` |
+| `label` | text | The name shown ("Claude", "Ollama at home") |
+| `base_url` | text | The base the preset's paths are added to (see below). Empty means the preset's default |
+| `model` | text | The model id sent in requests |
+| `system_prompt` | text | Optional, may be empty |
+| `is_default` | integer | 1 for the default backend (at most one row), else 0 |
+
+Never put API keys in this cursor.
+
+## `content://com.bompotis.etesian.settings.ai/flags`
+
+One row.
+
+| Column | Type | Default | Meaning |
+|---|---|---|---|
+| `ask_as_you_type` | integer 0/1 | 0 | A short answer shows in the Ask row while the user types a question |
+| `chats_in_search` | integer 0/1 | 1 | Search looks through earlier chats |
+
+## `call("api_key", <backend id>)`
+
+Returns a Bundle with the string `key` (empty or missing when the backend has no key). Keys are handed over only through
+this call, one backend at a time, never in a cursor. Etesian Settings should keep them encrypted (Android Keystore) and
+must never log them. Glance does not cache a key it reads this way, and never passes it on.
+
+## Changes
+
+Call `notifyChange(content://com.bompotis.etesian.settings.ai)` when anything changes. Glance reads the settings again
+each time it needs them.
+
+## What each preset expects in `base_url`
+
+| Preset | Example | Chat endpoint | Models | Key |
+|---|---|---|---|---|
+| `openai` | `https://api.openai.com/v1` | `/chat/completions` | `GET /models` | Bearer |
+| `anthropic` | `https://api.anthropic.com/v1` | `/messages` (system as a top-level field, `max_tokens`) | `GET /models` | `x-api-key` and `anthropic-version: 2023-06-01` |
+| `nous` | `https://inference-api.nousresearch.com/v1` | `/chat/completions` | `GET /models` | Bearer |
+| `openrouter` | `https://openrouter.ai/api/v1` | `/chat/completions` | `GET /models` | Bearer |
+| `ollama` | `http://<host>:11434` | `/v1/chat/completions` | `GET /api/tags`, else `/v1/models` | none |
+| `open_webui` | `http://<host>:3000` | `/api/chat/completions` (applies its workspace models, tools and knowledge) | `GET /api/models` | Bearer |
+| `openai_compatible` | `http://<host>:8080/v1` | `/chat/completions` | `GET /models` | Bearer, optional |
+
+Glance's own copy of this list is in `app/src/main/java/com/bompotis/etesian/glance/ai/Providers.kt`. A new preset id
+that Glance does not know is treated as `openai_compatible`.
