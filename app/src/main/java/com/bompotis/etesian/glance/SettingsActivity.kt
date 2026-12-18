@@ -914,6 +914,9 @@ class SettingsActivity : AppCompatActivity() {
         val c = this@SettingsActivity
         addView(Kit.switch(c, s(R.string.reader), s(R.string.reader_summary), Prefs.reader(c)) {
             Prefs.of(c).edit().putBoolean(Prefs.READER, it).apply() })
+        addView(Kit.header(c, s(R.string.on_a_desktop)))
+        addView(Kit.choice(c, s(R.string.news_panes), listOf(s(R.string.panes_by_category), s(R.string.panes_by_source)),
+            if (Prefs.panesBySource(c)) 1 else 0) { Prefs.of(c).edit().putBoolean(Prefs.PANES_BY_SOURCE, it == 1).apply(); reload() })
         addView(Kit.header(c, s(R.string.offline_reading)))
         addView(Kit.note(c, s(R.string.offline_where)))
         val store = Offline.store(c)

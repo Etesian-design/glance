@@ -20,6 +20,8 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.bompotis.etesian.glance.desktop.DesktopNews
+import com.bompotis.etesian.glance.desktop.SearchDropdown
 import com.bompotis.etesian.glance.news.NewsStore
 import com.bompotis.etesian.glance.news.Section
 import com.bompotis.etesian.glance.news.Story
@@ -56,7 +58,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.color(this@MainActivity, Ui.BACKGROUND))
         }
-        root.addView(searchBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        searchBarView = searchBar()
+        root.addView(searchBarView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val list = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
@@ -69,7 +72,7 @@ class MainActivity : Activity() {
             })
         }
         // Pull down to refresh (2026-11-22, N9 style: a line of text, no Android circle), as on the home screen's page.
-        val pull = PullRefresh(this) { android.util.Log.i("Glance", "refresh: pulled"); refresh() }.apply { setContent(list) }
+        pull = PullRefresh(this) { android.util.Log.i("Glance", "refresh: pulled"); refresh() }.apply { setContent(list) }
         root.addView(pull, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // This first page has no bottom bar (2026-11-22): Refresh and Settings sit by the search bar, as on the home
         // screen's Glance page. The reader and Settings keep the bar.
@@ -80,7 +83,88 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(root)
+        applyMode()
         handle(intent)
+    }
+
+    // ── On a desktop ────────────────────────────────────────────────────────────────────────────────────────────────
+    // A window on a desktop (owner 2026-12-18) shows the news in panes (desktop/), and the search, Refresh and
+    // Settings move into the window's title bar; what the search finds drops down under it. The phone is unchanged.
+
+    private lateinit var searchBarView: View
+    private lateinit var searchBox: LinearLayout
+    private lateinit var searchRow: LinearLayout
+    private lateinit var pull: PullRefresh
+    private var desktop: DesktopNews? = null
+    private var dropdown: SearchDropdown? = null
+
+    /** A window on a desktop: as Etesian's other apps tell (Jelly, Calculator), or any PC. */
+    private val onDesktop get() = !isInPictureInPictureMode && (isInMultiWindowMode ||
+        (display?.displayId ?: android.view.Display.DEFAULT_DISPLAY) != android.view.Display.DEFAULT_DISPLAY ||
+        packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PC))
+
+    private fun applyMode() {
+        val want = onDesktop
+        if (want == (desktop != null)) { syncTitleBar(); return }
+        val bar = com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this)
+        if (want) {
+            root.removeView(pull)
+            val dn = DesktopNews(this)
+            desktop = dn
+            root.addView(dn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            // the search goes up into the title bar where Etesian draws one; elsewhere it stays on top of the panes
+            if (bar) { root.removeView(searchBarView); (searchBox.parent as? ViewGroup)?.removeView(searchBox); searchBox.background = titleField() }
+            dropdown = SearchDropdown(if (bar) searchBox else field) { pickResult(it) }
+            refreshButton.visibility = if (bar) View.GONE else View.VISIBLE
+        } else {
+            dropdown?.hide(); dropdown = null
+            desktop?.let { it.destroy(); root.removeView(it) }; desktop = null
+            if (searchBarView.parent == null) root.addView(searchBarView, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (searchBox.parent !== searchRow) { (searchBox.parent as? ViewGroup)?.removeView(searchBox); searchRow.addView(searchBox, 0, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+            searchBox.background = Ui.field(this)
+            refreshButton.visibility = View.VISIBLE
+            root.addView(pull, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        syncTitleBar()
+        if (query.isEmpty()) showNews() else onQuery(field.text.toString())
+    }
+
+    /** On a desktop the title bar holds the search, Refresh and Settings; on the phone this page has no bar at all. */
+    private fun syncTitleBar() {
+        if (!com.bompotis.etesian.toolbar.EtesianToolbar.isAvailable(this)) return
+        val t = com.bompotis.etesian.toolbar.EtesianToolbar.of(this)
+        if (desktop == null) { t.setHeaderView(null).setHidden(true); return }
+        t.setHidden(false).setBack(false).setHeaderView(searchBox).setItems({ id ->
+            when (id) { "refresh" -> refresh(); "settings" -> startActivity(Intent(this, SettingsActivity::class.java)) }
+        }, com.bompotis.etesian.toolbar.EtesianToolbar.Item.action("refresh", R.drawable.tb_refresh, getString(R.string.refresh)),
+            com.bompotis.etesian.toolbar.EtesianToolbar.Item.action("settings", R.drawable.tb_settings, getString(R.string.settings)))
+    }
+
+    /** The search field as a pill in the title bar, in the bar's own colours. */
+    private fun titleField() = android.graphics.drawable.GradientDrawable().apply {
+        val dark = com.bompotis.etesian.toolbar.EtesianToolbar.userDark(this@MainActivity)
+        setColor(if (dark) 0x2EFFFFFF else 0xB3FFFFFF.toInt())
+        cornerRadius = 100 * resources.displayMetrics.density
+    }
+
+    /** A result picked in the dropdown: a story opens as a pane, the rest as on the phone. */
+    private fun pickResult(r: com.bompotis.etesian.glance.search.Result) {
+        val link = Open.articleOf(r.open)
+        val dn = desktop
+        if (dn != null && link != null && (r.kind == com.bompotis.etesian.glance.search.Kind.NEWS || r.kind == com.bompotis.etesian.glance.search.Kind.FEED)) {
+            field.setText(""); hideKeyboard(); dn.openLink(link, r.title); return
+        }
+        openResult(r)
+    }
+
+    override fun onMultiWindowModeChanged(inMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(inMultiWindowMode, newConfig)
+        applyMode()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyMode()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -98,7 +182,7 @@ class MainActivity : Activity() {
     private fun searchBar(): View {
         val d = resources.displayMetrics.density
         val bar = FrameLayout(this).apply { setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (8 * d).toInt()) }
-        val box = LinearLayout(this).apply {
+        val box = LinearLayout(this).also { searchBox = it }.apply {
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.field(this@MainActivity)
             setPadding((14 * d).toInt(), 0, (4 * d).toInt(), 0)
@@ -122,7 +206,7 @@ class MainActivity : Activity() {
             })
             // Enter opens the first result, as in Sesame.
             setOnEditorActionListener { _, id, ev ->
-                if (id == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { adapter.openFirst(); true } else false
+                if (id == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { dropdown?.first?.let { pickResult(it) } ?: adapter.openFirst(); true } else false
             }
         }
         box.addView(field, LinearLayout.LayoutParams(0, (48 * d).toInt(), 1f))
@@ -133,7 +217,7 @@ class MainActivity : Activity() {
             imageTintList = android.content.res.ColorStateList.valueOf(Ui.color(this@MainActivity, Ui.SECONDARY))
         }
         box.addView(action, LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()))
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(this).also { searchRow = it }.apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         refreshButton = topButton(R.drawable.tb_refresh, R.string.refresh) { refresh() }
         row.addView(refreshButton, LinearLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt()).apply { marginStart = (6 * d).toInt() })
@@ -156,19 +240,25 @@ class MainActivity : Activity() {
         updateAction()
         if (changed || asking == null && askAnswer.isEmpty()) askLater()
         val seq = ++searchSeq
-        if (query.isEmpty()) { showNews(); return }
+        if (query.isEmpty()) { dropdown?.hide(); showNews(); return }
         main.postDelayed({
             if (seq != searchSeq) return@postDelayed
             searcher.execute {
                 if (seq != searchSeq) return@execute
                 // Each source's results as they come: the phone's own at once, the web when it answers.
                 val last = Searcher.search(this, query, stale = { seq != searchSeq }) { sections ->
-                    main.post { if (seq == searchSeq) adapter.showResults(sections) }
+                    main.post { if (seq == searchSeq) results(sections) }
                 }
                 // The final answer even when no source found anything (the last query's results must not stay).
-                main.post { if (seq == searchSeq) adapter.showResults(last) }
+                main.post { if (seq == searchSeq) results(last) }
             }
         }, 120)
+    }
+
+    /** On a desktop the results drop down under the title bar's search; on the phone they replace the news. */
+    private fun results(sections: List<Searcher.Section>) {
+        val dd = dropdown
+        if (dd != null && desktop != null) dd.show(sections) else adapter.showResults(sections)
     }
 
     private lateinit var root: LinearLayout
@@ -194,6 +284,7 @@ class MainActivity : Activity() {
     private var ring: LoadingRing? = null
     private fun busy(refreshing: Boolean) {
         refreshButton.isEnabled = !refreshing
+        if (desktop != null && refreshButton.visibility != View.VISIBLE) return
         if (refreshing == (ring != null)) return
         ring?.stop(); ring = null
         if (refreshing) refreshButton.post { if (NewsStore.refreshing && ring == null) ring = LoadingRing.start(refreshButton, Ui.color(this, Ui.PRIMARY)) }
@@ -202,11 +293,14 @@ class MainActivity : Activity() {
     private fun showNews() {
         val stories = NewsStore.stories(this)
         busy(NewsStore.refreshing)
+        desktop?.let { it.show(stories, com.bompotis.etesian.glance.cards.CardsStore.cards(this)); return }
         adapter.showNews(stories, NewsStore.refreshing, NewsStore.lastRefresh(this), Setup.missing(this))
     }
 
     /** A story's long press: the N9 menu, as in every Etesian app. */
-    private fun onStoryMenu(@Suppress("UNUSED_PARAMETER") v: View, s: Story) {
+    private fun onStoryMenu(v: View, s: Story) = storyMenu(v, s)
+
+    fun storyMenu(@Suppress("UNUSED_PARAMETER") v: View, s: Story) {
         com.bompotis.etesian.toolbar.EtesianMenu.show(this, R.menu.story, null) { mi ->
             when (mi.itemId) {
                 R.id.fewer -> NewsStore.fewerLike(this, s.lead)
@@ -223,6 +317,11 @@ class MainActivity : Activity() {
         NewsStore.listen(newsChanged)
         NewsStore.refresh(this)
         if (query.isEmpty()) showNews() else onQuery(field.text.toString())
+    }
+
+    override fun onDestroy() {
+        desktop?.destroy(); dropdown?.hide()
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -300,7 +399,9 @@ class MainActivity : Activity() {
 
     @Deprecated("Back clears the search first")
     override fun onBackPressed() {
-        if (query.isNotEmpty()) field.setText("") else @Suppress("DEPRECATION") super.onBackPressed()
+        if (query.isNotEmpty()) field.setText("")
+        else if (desktop?.back() == true) return
+        else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     private fun showKeyboard() {
@@ -315,7 +416,7 @@ class MainActivity : Activity() {
     /** Opens what a row points at, through [Open]. */
     fun open(i: Intent) = runCatching { startActivity(i) }
 
-    fun openStory(s: Story) = open(Open.article(this, s.lead.link))
+    fun openStory(s: Story) { desktop?.let { it.openStory(s); return }; open(Open.article(this, s.lead.link)) }
 
     fun isTop(s: Story) = s.section == Section.TOP
 }

@@ -345,4 +345,20 @@
     <string name="ai_cc_found">Found at %1$s. Now make an API key in Open WebUI (Settings → Account → API keys) and paste it below.</string>
     <string name="ai_cc_found_ollama">Found Ollama at %1$s: no key needed.</string>
     <string name="ai_cc_unreachable">It does not answer right now: is it still starting?</string>
+    <!-- Glance on a desktop (desktop/) -->
+    <string name="on_a_desktop">On a desktop</string>
+    <string name="news_panes">News panes</string>
+    <string name="panes_by_category">By category</string>
+    <string name="panes_by_source">By source</string>
+    <string name="all_news">All news</string>
+    <string name="more_news">More news</string>
+    <string name="today">Today</string>
+    <string name="feeds_group">Feeds</string>
+    <string name="source_google">Google News</string>
+    <string name="source_yahoo">Yahoo News</string>
+    <string name="close_article">Close the article</string>
+    <plurals name="hidden_panes">
+        <item quantity="one">%d pane</item>
+        <item quantity="other">%d panes</item>
+    </plurals>
 </resources>

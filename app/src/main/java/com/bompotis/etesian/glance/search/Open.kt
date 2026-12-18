@@ -31,6 +31,9 @@ class Open : Activity() {
         private fun base(ctx: Context) = Intent().setComponent(ComponentName(ctx.packageName, Open::class.java.name))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
 
+        /** The story a news result opens (its link), else null. */
+        fun articleOf(i: Intent): String? = i.getStringExtra(EXTRA_ARTICLE)
+
         /** Starts [target] (an app, a contact, a file...). */
         fun intent(ctx: Context, target: Intent): Intent =
             base(ctx).putExtra(EXTRA_TARGET, target.toUri(Intent.URI_INTENT_SCHEME))

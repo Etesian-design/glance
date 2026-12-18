@@ -20,6 +20,8 @@ object Prefs {
     const val CAROUSEL = "cards_carousel"
     const val PRIORITIES = "source_priorities"
     const val KEYWORDS = "keywords"
+    const val PANES_BY_SOURCE = "panes_by_source"
+    const val PANE_WIDTHS = "pane_widths"
     fun sourceKey(kind: Kind) = "source_${kind.name.lowercase()}"
 
     val DEFAULT_TOPICS = setOf("WORLD", "NATION", "BUSINESS", "TECHNOLOGY", "SCIENCE")
@@ -61,5 +63,13 @@ object Prefs {
     }.getOrDefault(emptyList())
     fun setKeywords(ctx: Context, k: List<String>) =
         of(ctx).edit().putString(KEYWORDS, org.json.JSONArray(k.map { it.trim() }.filter { it.isNotEmpty() }.distinct()).toString()).apply()
+    /** On a desktop: a news pane per source (Google News, Yahoo News, Feeds) rather than per category. */
+    fun panesBySource(ctx: Context) = of(ctx).getBoolean(PANES_BY_SOURCE, false)
+    /** The widths (dp) the user dragged desktop panes to, by pane. */
+    fun paneWidths(ctx: Context): Map<String, Int> = runCatching {
+        org.json.JSONObject(of(ctx).getString(PANE_WIDTHS, "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getInt(it) } }
+    }.getOrDefault(emptyMap())
+    fun setPaneWidth(ctx: Context, pane: String, dp: Int) = of(ctx).edit()
+        .putString(PANE_WIDTHS, org.json.JSONObject(paneWidths(ctx) + (pane to dp)).toString()).apply()
     fun setReaderSize(ctx: Context, px: Int) = of(ctx).edit().putInt(READER_SIZE, px.coerceIn(14, 30)).apply()
 }
