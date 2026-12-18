@@ -23,6 +23,8 @@ class PhoneTools(
     /** Glance's search: tests give a fake. */
     private val search: (String, Set<Kind>) -> List<Result> = { q, kinds -> defaultSearch(ctx, q, kinds) },
     private val now: () -> ZonedDateTime = { ZonedDateTime.now() },
+    /** The chat running the tools: search leaves it out (the model has it already). */
+    private val currentChat: () -> Long = { 0L },
 ) : Toolbox {
 
     companion object {
@@ -123,7 +125,8 @@ class PhoneTools(
         val asked = a.optString("kinds").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val kinds = if (asked.isEmpty()) KINDS.values.toSet() else asked.mapNotNull { KINDS[it] }.toSet()
         if (kinds.isEmpty()) return ToolResult("Unknown kinds; use ${KINDS.keys.joinToString(", ")}", true)
-        val found = search(q, kinds)
+        val own = currentChat().takeIf { it != 0L }?.let { "chat:$it" }
+        val found = search(q, kinds).filter { own == null || it.key != own }
         if (found.isEmpty()) return ToolResult("Nothing found for “$q” (only sections the user allowed are searched)")
         val out = JSONArray()
         found.take(20).forEach { r ->

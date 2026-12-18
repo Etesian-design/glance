@@ -52,3 +52,14 @@ class PhoneToolsTest {
         assertTrue(started.isEmpty())
     }
 }
+
+/** The chat that runs the tools is not among its own search results. */
+class PhoneToolsOwnChatTest {
+    @Test fun searchLeavesTheRunningChatOut() {
+        val mine = Result(Kind.CHAT, "This chat", open = Intent(), key = "chat:7")
+        val other = Result(Kind.CHAT, "Older chat", open = Intent(), key = "chat:3")
+        val tools = PhoneTools(ContextWrapper(null), {}, { _, _ -> listOf(mine, other) }, currentChat = { 7L })
+        val found = JSONArray(tools.run(ToolCall("1", PhoneTools.SEARCH, """{"query":"chat"}""")).content)
+        assertEquals(1, found.length()); assertEquals("Older chat", found.getJSONObject(0).getString("title"))
+    }
+}

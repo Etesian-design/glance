@@ -278,7 +278,7 @@ class ChatActivity : AppCompatActivity() {
             val mcp = McpToolbox(if (b.tools) config.mcpReady() else emptyList())
             c.alsoCancel += { mcp.cancel() }
             val phone = PhoneTools(this, start = { i -> main.post { runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                .onFailure { toast(getString(R.string.ai_tool_no_app)) } } })
+                .onFailure { toast(getString(R.string.ai_tool_no_app)) } } }, currentChat = { chatId })
             val toolbox = Toolboxes(listOf(phone, mcp))
             val agent = Agent(b, m, toolbox, c, object : Agent.Listener {
                 override fun text(piece: String) {
