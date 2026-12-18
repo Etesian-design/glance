@@ -22,10 +22,10 @@ One row per backend, in the order they should be listed.
 | Column | Type | Meaning |
 |---|---|---|
 | `id` | text | Stable and unique. Chats remember the backend by this id |
-| `provider` | text | A preset id: `openai`, `anthropic`, `nous`, `openrouter`, `ollama`, `open_webui`, `openai_compatible` |
+| `provider` | text | A preset id: `openai`, `anthropic`, `nous`, `openrouter`, `ollama`, `open_webui`, `openai_compatible`, `on_device` |
 | `label` | text | The name shown ("Claude", "Ollama at home") |
 | `base_url` | text | The base the preset's paths are added to (see below). Empty means the preset's default |
-| `model` | text | The model id sent in requests |
+| `model` | text | The model id sent in requests; for `on_device`, the model's file name (see below) |
 | `system_prompt` | text | Optional, may be empty |
 | `is_default` | integer | 1 for the default backend (at most one row), else 0 |
 | `use_tools` | integer | Optional. 1 (or no column): the model is offered tools; 0: never |
@@ -82,5 +82,19 @@ each time it needs them.
 | `open_webui` | `http://<host>:3000` | `/api/chat/completions` (applies its workspace models, tools and knowledge) | `GET /api/models` | Bearer |
 | `openai_compatible` | `http://<host>:8080/v1` | `/chat/completions` | `GET /models` | Bearer, optional |
 
+| `on_device` | empty | none: the model runs in Glance (LiteRT-LM) | the `.litertlm` files in Glance's storage | none |
+
 Glance's own copy of this list is in `app/src/main/java/com/bompotis/etesian/glance/ai/Providers.kt`. A new preset id
 that Glance does not know is treated as `openai_compatible`.
+
+## Models on the phone (`on_device`)
+
+The model files stay in Glance's private storage: Etesian Settings cannot hold them, so it only names one. A row with
+`provider` `on_device` sets `model` to a file name, for example `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`.
+Glance's settings page downloads and deletes the models and keeps the "Download on Wi-Fi only" choice; those
+stay in Glance even when Etesian Settings provides the backends. If the named file is not in Glance's storage, a
+chat says so and points to Glance's settings.
+
+Glance's catalogue of downloadable models (name, Hugging Face URL, size, SHA-256, licence, whether it can call tools)
+is in `app/src/main/java/com/bompotis/etesian/glance/ai/Local.kt`. Set `use_tools` to 0 for a model that cannot call
+tools: only Gemma 4 in the catalogue can.

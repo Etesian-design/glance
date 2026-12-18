@@ -44,7 +44,7 @@ object Client {
     /** A model at home may think long before its first word. */
     var readTimeoutMs = 120_000
 
-    fun engine(@Suppress("UNUSED_PARAMETER") b: Backend): Engine = Http
+    fun engine(b: Backend): Engine = if (b.preset.style == ApiStyle.ON_DEVICE) Local else Http
 
     fun chat(b: Backend, messages: List<Message>, model: String = b.model, call: Call = Call(), onText: (String) -> Unit = {}): String =
         engine(b).chat(b, messages, model, call, emptyList(), onText).text

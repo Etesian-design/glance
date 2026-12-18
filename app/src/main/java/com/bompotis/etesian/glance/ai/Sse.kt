@@ -67,6 +67,7 @@ object Events {
     fun all(style: ApiStyle, event: String, data: String): List<Chunk> = when (style) {
         ApiStyle.OPENAI_CHAT -> openAi(data)
         ApiStyle.ANTHROPIC_MESSAGES -> listOfNotNull(anthropic(event, data))
+        ApiStyle.ON_DEVICE -> emptyList()
     }
 
     /**

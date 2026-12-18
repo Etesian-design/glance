@@ -59,6 +59,7 @@ object Requests {
                     tools.forEach { t -> put(JSONObject().put("name", t.name).put("description", t.description).put("input_schema", t.schema)) }
                 })
             }
+            ApiStyle.ON_DEVICE -> throw AiException("A model on the phone takes no HTTP request")
         }
         return Request("POST", base(b) + b.preset.chatPath, headers(b) + ("Accept" to "text/event-stream"), body.toString())
     }
@@ -108,6 +109,7 @@ object Requests {
             ModelListing.OPENAI_MODELS, ModelListing.ANTHROPIC_MODELS -> listOf(Request("GET", "$base/models", h))
             ModelListing.OLLAMA_TAGS -> listOf(Request("GET", "$base/api/tags", h), Request("GET", "$base/v1/models", h))
             ModelListing.OPEN_WEBUI_MODELS -> listOf(Request("GET", "$base/api/models", h))
+            ModelListing.ON_DEVICE_FILES -> emptyList()
         }
     }
 
