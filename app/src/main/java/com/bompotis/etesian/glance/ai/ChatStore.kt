@@ -16,7 +16,7 @@ data class Hit(val chat: Chat, val messageId: Long, val snippet: String)
 
 /**
  * The chats with the models, on the phone only (SQLite, chats.db): chats, their messages (role, text, and JSON for
- * what is not text: tool calls, later), and a full-text index (FTS4) over the messages for search. Older phones'
+ * what is not text: tool calls and results), and a full-text index (FTS4) over the messages for search. Older phones'
  * SQLite without the unicode61 tokenizer fall back to the simple one; without FTS at all, LIKE.
  */
 class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats.db", null, 1) {
@@ -121,6 +121,13 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
     fun setContent(message: Long, content: String) {
         writableDatabase.update("messages", ContentValues().apply { put("content", content) }, "id = ?", arrayOf(message.toString()))
     }
+
+    /** An answer's tool calls ([ToolJson]), once it is complete. */
+    fun setExtra(message: Long, extra: String) {
+        writableDatabase.update("messages", ContentValues().apply { put("extra", extra) }, "id = ?", arrayOf(message.toString()))
+    }
+
+    fun deleteMessage(message: Long) { writableDatabase.delete("messages", "id = ?", arrayOf(message.toString())) }
 
     fun setBackend(chat: Long, backend: String, model: String) {
         writableDatabase.update("chats", ContentValues().apply { put("backend", backend); put("model", model) }, "id = ?", arrayOf(chat.toString()))

@@ -20,6 +20,8 @@ import com.bompotis.etesian.glance.ai.Backend
 import com.bompotis.etesian.glance.ai.ChatActivity
 import com.bompotis.etesian.glance.ai.Client
 import com.bompotis.etesian.glance.ai.GlanceAiConfig
+import com.bompotis.etesian.glance.ai.Mcp
+import com.bompotis.etesian.glance.ai.McpServer
 import com.bompotis.etesian.glance.ai.Providers
 import com.bompotis.etesian.glance.cards.CardKind
 import com.bompotis.etesian.glance.cards.CardsStore
@@ -160,7 +162,11 @@ class SettingsActivity : AppCompatActivity() {
         "reading" -> reading()
         "ai" -> ai()
         "ai_add" -> aiAdd()
-        else -> if (id.startsWith("ai_backend:")) aiBackend(id.removePrefix("ai_backend:")) else mainPage()
+        else -> when {
+            id.startsWith("ai_backend:") -> aiBackend(id.removePrefix("ai_backend:"))
+            id.startsWith("ai_mcp:") -> aiMcp(id.removePrefix("ai_mcp:"))
+            else -> mainPage()
+        }
     }
 
     // ── Glance ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -249,6 +255,14 @@ class SettingsActivity : AppCompatActivity() {
             addView(Kit.row(c, b.label, sum) { open("ai_backend:${b.id}") })
         }
         if (own != null) addView(Kit.row(c, s(R.string.ai_add), s(R.string.ai_add_summary)) { open("ai_add") })
+        addView(Kit.header(c, s(R.string.ai_mcp)))
+        val servers = config.mcpServers()
+        addView(Kit.note(c, s(if (servers.isEmpty()) R.string.ai_mcp_none else R.string.ai_mcp_note)))
+        servers.forEach { m -> addView(Kit.row(c, m.label, if (m.enabled) m.url else s(R.string.ai_mcp_off) + " · " + m.url) { open("ai_mcp:${m.id}") }) }
+        if (own != null) addView(Kit.row(c, s(R.string.ai_mcp_add), s(R.string.ai_mcp_add_summary)) {
+            val m = McpServer(Ai.newId(), s(R.string.ai_mcp_new), "")
+            own.saveMcp(m); open("ai_mcp:${m.id}")
+        })
         addView(Kit.header(c, s(R.string.search)))
         addView(Kit.switch(c, s(R.string.ai_ask_as_you_type), s(R.string.ai_ask_as_you_type_summary), config.askAsYouType(), enabled = own != null) {
             own?.setAskAsYouType(it) })
@@ -320,6 +334,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         addView(Kit.header(c, s(R.string.ai_system_prompt)))
         addView(Kit.boxed(c, sys))
+        addView(Kit.switch(c, s(R.string.ai_use_tools), s(R.string.ai_use_tools_summary), b.tools, enabled = own != null) { on -> edit { it.copy(tools = on) } })
         addView(Kit.button(c, s(R.string.ai_test)) {
             toast(s(R.string.ai_testing))
             val withKey = config.withKey(config.backend(id) ?: return@button)
@@ -334,6 +349,44 @@ class SettingsActivity : AppCompatActivity() {
         addView(Kit.row(c, s(R.string.ai_remove), null, chevron = false) {
             Kit.Sheet.menu(c, s(R.string.ai_remove_q), listOf(Kit.Sheet.Item(s(R.string.ai_delete)) {
                 own.remove(id); stack.removeAt(stack.size - 1); show(forward = false)
+            }))
+        })
+    }
+
+    /** One MCP server: its name, address, token, whether its tools are offered; List its tools tests it. */
+    private fun aiMcp(id: String) = scroll(Ai.config(this).mcpServers().firstOrNull { it.id == id }?.label ?: s(R.string.ai_mcp)) {
+        val c = this@SettingsActivity
+        val config = Ai.config(c)
+        val own = config as? GlanceAiConfig
+        val m = config.mcpServers().firstOrNull { it.id == id } ?: return@scroll
+        fun edit(f: (McpServer) -> McpServer) { own?.mcpServer(id)?.let { own.saveMcp(f(it)) } }
+        fun field(label: Int, value: String, hint: String = s(label), set: (String) -> Unit) {
+            addView(Kit.header(c, s(label)))
+            addView(Kit.boxed(c, Kit.field(c, hint, value, changed = { set(it.trim()) }).apply { isEnabled = own != null }))
+        }
+        field(R.string.ai_label, m.label) { v -> if (v.isNotEmpty()) edit { it.copy(label = v) } }
+        field(R.string.ai_mcp_url, m.url, hint = "https://example.org/mcp") { v -> edit { it.copy(url = v) } }
+        if (own != null) {
+            addView(Kit.header(c, s(R.string.ai_mcp_token)))
+            addView(Kit.boxed(c, Kit.field(c, s(R.string.ai_mcp_token), changed = { v -> if (v.isNotBlank()) own.saveMcp(own.mcpServer(id)!!, v.trim()) }).apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }))
+            if (own.mcpToken(id).isNotEmpty()) addView(Kit.note(c, s(R.string.ai_mcp_token_kept)))
+        }
+        addView(Kit.switch(c, s(R.string.ai_mcp_on), null, m.enabled, enabled = own != null) { on -> edit { it.copy(enabled = on) } })
+        addView(Kit.button(c, s(R.string.ai_mcp_test)) {
+            toast(s(R.string.ai_testing))
+            val now = config.mcpServers().firstOrNull { it.id == id }?.copy(token = config.mcpToken(id)) ?: return@button
+            io.execute {
+                val client = Mcp(now)
+                val r = runCatching { client.initialize(); client.tools().also { client.close() } }
+                main.post { toast(r.fold({ t -> s(R.string.ai_mcp_test_ok, t.size, t.joinToString(", ") { it.name }.take(200)) }, { it.message.orEmpty() })) }
+            }
+        })
+        if (own == null) return@scroll
+        addView(Kit.row(c, s(R.string.ai_mcp_remove), null, chevron = false) {
+            Kit.Sheet.menu(c, s(R.string.ai_mcp_remove_q), listOf(Kit.Sheet.Item(s(R.string.ai_delete)) {
+                own.removeMcp(id); stack.removeAt(stack.size - 1); show(forward = false)
             }))
         })
     }

@@ -198,6 +198,21 @@ class ChatActivity : AppCompatActivity() {
             setPadding(0, px(8f), 0, px(8f))
         }
         frame.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        confirmBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE
+            setPadding(px(16f), px(10f), px(16f), px(4f)); contentDescription = "tool:confirm"
+            background = Ui.rounded(this@ChatActivity, Ui.SURFACE, 14f)
+        }
+        confirmText = TextView(this).apply { textSize = 16f; setTextColor(c(Ui.PRIMARY)) }
+        confirmBar.addView(confirmText)
+        val choices = LinearLayout(this).apply { gravity = Gravity.END }
+        fun choice(label: Int, yes: Boolean) = TextView(this).apply {
+            text = getString(label); textSize = 16f; typeface = Kit.BOLD; setTextColor(c(Ui.ACCENT)); contentDescription = text
+            setPadding(px(16f), px(12f), px(16f), px(12f)); setOnClickListener { answer(yes) }
+        }
+        choices.addView(choice(R.string.ai_tool_deny, false)); choices.addView(choice(R.string.ai_tool_allow, true))
+        confirmBar.addView(choices)
+        frame.addView(confirmBar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(12f), px(4f), px(12f), 0) })
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(12f), px(6f), px(8f), px(8f)) }
         input = Kit.field(this, getString(R.string.ai_message_hint)).apply {
             isSingleLine = false; minHeight = px(48f); maxLines = 5 // Kit.field fixes the height at 48 dp: min and max are set again here
@@ -225,6 +240,13 @@ class ChatActivity : AppCompatActivity() {
         sendButton.contentDescription = getString(if (busy) R.string.ai_stop else R.string.ai_send)
     }
 
+    /** A tool waiting for the user's yes: its line and the answer to give the waiting worker. */
+    private var pending: Pair<String, java.util.concurrent.CompletableFuture<Boolean>>? = null
+    private lateinit var confirmBar: LinearLayout
+    private lateinit var confirmText: TextView
+    /** Tool rows opened to show their arguments and result. */
+    private val expanded = HashSet<Long>()
+
     private fun send(text: String) {
         val prompt = text.trim()
         val b = backend()?.let { config.withKey(it) }
@@ -237,48 +259,111 @@ class ChatActivity : AppCompatActivity() {
         val history = messages.map { it.message } + Message(Message.USER, prompt)
         updateHead()
         val existing = chatId
+        val notes = java.util.concurrent.CopyOnWriteArrayList<String>()
         io.execute {
             val chat = if (existing > 0) existing else store.create(prompt, b.id, m).also { id ->
                 main.post { chatId = id; heading.text = ChatStore.title(prompt) }
             }
             val userId = store.add(chat, Message(Message.USER, prompt))
-            val replyId = store.add(chat, Message(Message.ASSISTANT, ""))
-            main.post {
-                messages += Stored(userId, chat, Message(Message.USER, prompt), System.currentTimeMillis())
-                messages += Stored(replyId, chat, Message(Message.ASSISTANT, ""), System.currentTimeMillis())
-                adapter.notifyDataSetChanged(); list.scrollToPosition(adapter.itemCount - 1)
-            }
+            main.post { add(Stored(userId, chat, Message(Message.USER, prompt), System.currentTimeMillis())) }
+            var replyId = 0L
             val answer = StringBuilder()
             var savedAt = 0L
-            val result = runCatching {
-                Client.chat(b, history, m, c) { piece ->
-                    answer.append(piece)
-                    val now = answer.toString()
-                    if (System.currentTimeMillis() - savedAt > 1000) { store.setContent(replyId, now); savedAt = System.currentTimeMillis() }
-                    main.post { replyChanged(replyId, now) }
-                }
+            fun newReply() {
+                answer.setLength(0)
+                val id = store.add(chat, Message(Message.ASSISTANT, "")).also { replyId = it }
+                main.post { add(Stored(id, chat, Message(Message.ASSISTANT, ""), System.currentTimeMillis())) }
             }
-            val text = answer.toString()
-            if (text.isEmpty()) runCatching { store.writableDatabase.delete("messages", "id = ?", arrayOf(replyId.toString())) }
-            else store.setContent(replyId, text)
+            newReply()
+            val mcp = McpToolbox(if (b.tools) config.mcpReady() else emptyList())
+            c.alsoCancel += { mcp.cancel() }
+            val phone = PhoneTools(this, start = { i -> main.post { runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { toast(getString(R.string.ai_tool_no_app)) } } })
+            val toolbox = Toolboxes(listOf(phone, mcp))
+            val agent = Agent(b, m, toolbox, c, object : Agent.Listener {
+                override fun text(piece: String) {
+                    answer.append(piece)
+                    val now = answer.toString(); val id = replyId
+                    if (System.currentTimeMillis() - savedAt > 1000) { store.setContent(id, now); savedAt = System.currentTimeMillis() }
+                    main.post { replyChanged(id, now) }
+                }
+                override fun answered(text: String, calls: List<ToolCall>) {
+                    val id = replyId; val extra = ToolJson.calls(calls)
+                    if (text.isEmpty() && calls.isEmpty()) { store.deleteMessage(id); main.post { remove(id) }; return }
+                    store.setContent(id, text); store.setExtra(id, extra)
+                    main.post { replyChanged(id, text, extra) }
+                }
+                override fun allow(call: ToolCall, line: String): Boolean {
+                    val f = java.util.concurrent.CompletableFuture<Boolean>()
+                    c.alsoCancel += { f.complete(false) }
+                    if (c.cancelled) return false
+                    main.post { ask(line, f) }
+                    return runCatching { f.get() }.getOrDefault(false)
+                }
+                override fun running(call: ToolCall, line: String) { main.post { status = "$line…"; updateHead() } }
+                override fun result(call: ToolCall, line: String, result: ToolResult) {
+                    val tm = ToolJson.result(call, result, line)
+                    val id = store.add(chat, tm)
+                    main.post { status = ""; add(Stored(id, chat, tm, System.currentTimeMillis())); updateHead() }
+                }
+                override fun nextAnswer() = newReply()
+                override fun toolsDropped() { notes += getString(R.string.ai_tools_dropped) }
+            })
+            val result = runCatching { agent.run(history) }
+            runCatching { toolbox.close() }
+            mcp.failures.forEach { notes += getString(R.string.ai_mcp_failed, it) }
+            // what was streamed before a failure or Stop stays; an empty answer goes
+            val left = answer.toString(); val lastId = replyId
+            val keep = store.messages(chat).firstOrNull { it.id == lastId }
+            if (keep != null && left.isEmpty() && keep.message.extra.isEmpty() && keep.message.content.isEmpty()) store.deleteMessage(lastId)
+            else if (keep != null && keep.message.content.isEmpty() && left.isNotEmpty()) store.setContent(lastId, left)
             main.post {
                 if (call === c) call = null
-                if (text.isEmpty()) { messages.removeAll { it.id == replyId }; adapter.notifyDataSetChanged() } else replyChanged(replyId, text)
-                status = result.exceptionOrNull()?.message ?: if (c.cancelled) getString(R.string.ai_stopped) else ""
+                hideConfirm()
+                messages.firstOrNull { it.id == lastId }?.let { st ->
+                    if (st.message.content.isEmpty() && st.message.extra.isEmpty() && left.isEmpty()) remove(lastId)
+                    else if (left.isNotEmpty() && st.message.content != left) replyChanged(lastId, left)
+                }
+                status = (listOfNotNull(result.exceptionOrNull()?.message ?: if (c.cancelled) getString(R.string.ai_stopped) else null) + notes)
+                    .joinToString("\n")
                 if (!isDestroyed) updateHead()
             }
         }
     }
 
-    private fun replyChanged(id: Long, text: String) {
+    private fun add(st: Stored) {
+        messages += st
+        adapter.notifyItemInserted(messages.size - 1); list.scrollToPosition(adapter.itemCount - 1)
+    }
+
+    private fun remove(id: Long) {
+        val i = messages.indexOfFirst { it.id == id }
+        if (i >= 0) { messages.removeAt(i); adapter.notifyItemRemoved(i) }
+    }
+
+    /** Asks the user about a tool that leaves Glance: Allow runs it, Deny tells the model no. */
+    private fun ask(line: String, answer: java.util.concurrent.CompletableFuture<Boolean>) {
+        if (answer.isDone) return
+        pending = line to answer
+        confirmText.text = getString(R.string.ai_tool_allow_q, line)
+        confirmBar.visibility = android.view.View.VISIBLE
+        list.scrollToPosition((adapter.itemCount - 1).coerceAtLeast(0))
+    }
+
+    private fun answer(yes: Boolean) { pending?.second?.complete(yes); hideConfirm() }
+
+    private fun hideConfirm() { pending?.second?.complete(false); pending = null; if (::confirmBar.isInitialized) confirmBar.visibility = android.view.View.GONE }
+
+    private fun replyChanged(id: Long, text: String, extra: String? = null) {
         val i = messages.indexOfFirst { it.id == id }
         if (i < 0) return
-        messages[i] = messages[i].copy(message = messages[i].message.copy(content = text))
+        val was = messages[i].message
+        messages[i] = messages[i].copy(message = was.copy(content = text, extra = extra ?: was.extra))
         adapter.notifyItemChanged(i)
         if (!list.canScrollVertically(1) || i == messages.size - 1) list.scrollToPosition(i)
     }
 
-    private fun stop() { call?.cancel() }
+    private fun stop() { call?.cancel(); hideConfirm() }
 
     private fun chooseBackend() {
         val all = config.backends()
@@ -329,9 +414,13 @@ class ChatActivity : AppCompatActivity() {
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
-    /** The messages: the user's on the right in a bubble, the model's on the left as plain text, code in monospace. */
+    /**
+     * The messages: the user's on the right in a bubble, the model's on the left as plain text, code in monospace; a
+     * tool's step as one quiet line that opens to show what it was given and gave back. An answer that only called
+     * tools shows nothing itself (its steps follow it).
+     */
     private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        private inner class Holder(val box: LinearLayout, val text: TextView) : RecyclerView.ViewHolder(box)
+        private inner class Holder(val box: LinearLayout, val text: TextView, val more: TextView) : RecyclerView.ViewHolder(box)
 
         override fun getItemCount() = messages.size
 
@@ -339,18 +428,53 @@ class ChatActivity : AppCompatActivity() {
             val t = TextView(this@ChatActivity).apply {
                 textSize = 17f; setTextColor(c(Ui.PRIMARY)); setTextIsSelectable(true); setLineSpacing(0f, 1.1f)
             }
+            val more = TextView(this@ChatActivity).apply {
+                textSize = 13f; setTextColor(c(Ui.SECONDARY)); typeface = android.graphics.Typeface.MONOSPACE; setTextIsSelectable(true)
+                setPadding(0, px(4f), 0, px(6f))
+            }
             val box = LinearLayout(this@ChatActivity).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = RecyclerView.LayoutParams(-1, -2)
                 setPadding(px(16f), px(6f), px(16f), px(6f))
                 addView(t, LinearLayout.LayoutParams(-2, -2))
+                addView(more, LinearLayout.LayoutParams(-1, -2))
             }
-            return Holder(box, t)
+            return Holder(box, t, more)
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
             h as Holder
-            val m = messages[position].message
+            val st = messages[position]
+            val m = st.message
+            val tool = ToolJson.of(m)
+            h.box.visibility = android.view.View.VISIBLE
+            h.box.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            h.box.setOnClickListener(null); h.box.isClickable = false
+            h.more.visibility = android.view.View.GONE
+            h.text.setTextIsSelectable(tool == null)
+            if (tool != null) {
+                val (callMade, error) = tool
+                val line = ToolJson.line(m).ifEmpty { callMade.name }
+                h.box.gravity = Gravity.START
+                (h.text.layoutParams as LinearLayout.LayoutParams).marginStart = 0
+                h.text.background = null; h.text.setPadding(0, px(2f), 0, px(2f))
+                h.text.textSize = 14f; h.text.setTextColor(c(Ui.SECONDARY))
+                val open = st.id in expanded
+                h.text.text = (if (open) "▾ " else "▸ ") + line + (if (error) " · " + getString(R.string.ai_tool_failed) else "")
+                if (open) {
+                    h.more.visibility = android.view.View.VISIBLE
+                    h.more.text = getString(R.string.ai_tool_args) + "\n" + pretty(callMade.arguments) + "\n\n" +
+                        getString(R.string.ai_tool_result) + "\n" + pretty(m.content).take(4000)
+                }
+                h.box.setOnClickListener { if (!expanded.add(st.id)) expanded.remove(st.id); notifyItemChanged(h.bindingAdapterPosition) }
+                h.box.contentDescription = "tool:" + line
+                return
+            }
+            h.text.textSize = 17f; h.text.setTextColor(c(Ui.PRIMARY))
             val mine = m.role == Message.USER
+            if (!mine && m.content.isEmpty() && ToolJson.calls(m).isNotEmpty()) {
+                h.box.visibility = android.view.View.GONE; h.box.layoutParams.height = 0; return
+            }
             h.box.gravity = if (mine) Gravity.END else Gravity.START
             h.text.text = if (mine) m.content else Format.spans(m.content.ifEmpty { "…" })
             h.text.background = if (mine) Ui.rounded(this@ChatActivity, Ui.SURFACE, 14f) else null
@@ -358,6 +482,11 @@ class ChatActivity : AppCompatActivity() {
             (h.text.layoutParams as LinearLayout.LayoutParams).marginStart = if (mine) px(48f) else 0
             h.box.contentDescription = (if (mine) "message:user:" else "message:assistant:") + m.content.take(40)
         }
+
+        private fun pretty(s: String): String = runCatching {
+            val t = s.trim()
+            when { t.startsWith("{") -> org.json.JSONObject(t).toString(2); t.startsWith("[") -> org.json.JSONArray(t).toString(2); else -> s }
+        }.getOrDefault(s)
     }
 }
 
