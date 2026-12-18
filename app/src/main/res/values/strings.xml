@@ -304,4 +304,35 @@
     <string name="ai_mcp_test_ok">%1$d tools: %2$s</string>
     <string name="ai_mcp_remove">Remove this server</string>
     <string name="ai_mcp_remove_q">Remove this server and its token?</string>
+    <!-- On this phone (ai/Local.kt, ai/ModelJob.kt) -->
+    <string name="ai_local_unavailable">This build of Glance cannot run models on the phone</string>
+    <string name="ai_local_models">Models</string>
+    <string name="ai_local_in_use">In use</string>
+    <string name="ai_local_on_phone">On the phone</string>
+    <string name="ai_local_downloading">Downloading</string>
+    <string name="ai_local_size">%1$d MB</string>
+    <string name="ai_local_use">Use this model</string>
+    <string name="ai_local_stop">Stop the download</string>
+    <string name="ai_local_download">Download (%1$d MB)</string>
+    <string name="ai_local_no_room">Not enough free space: the model needs %1$d MB</string>
+    <string name="ai_local_refused">The download could not start</string>
+    <string name="ai_local_delete_q">Delete this model from the phone?</string>
+    <string name="ai_local_progress">%1$s: %2$d%% (%3$d of %4$d MB)</string>
+    <string name="ai_local_waiting">%1$s: waiting for a connection</string>
+    <string name="ai_local_waiting_wifi">%1$s: waiting for Wi-Fi</string>
+    <string name="ai_local_failed">%1$s: %2$s</string>
+    <string name="ai_local_add_file">Add a model file</string>
+    <string name="ai_local_add_file_summary">A .litertlm file you have on the phone; it is copied into Glance</string>
+    <string name="ai_local_copying">Copying %1$s…</string>
+    <string name="ai_local_copied">%1$s is ready</string>
+    <string name="ai_local_wifi">Download on Wi-Fi only</string>
+    <string name="ai_local_wifi_summary">Models are big: a download waits for Wi-Fi (or any network that is not metered)</string>
+    <string name="ai_local_tools_summary">Let the model search the phone and use your MCP servers; only models made for it (Gemma 4) do this well</string>
+    <string name="ai_local_try">Try it</string>
+    <string name="ai_local_choose">Choose a model first</string>
+    <string name="ai_local_trying">Loading the model…</string>
+    <string name="ai_local_try_prompt">Say hello in five words.</string>
+    <string name="ai_local_try_ok">The model said: %1$s</string>
+    <string name="ai_models_channel">Model downloads</string>
+    <string name="ai_models_downloading">Downloading %1$s</string>
 </resources>

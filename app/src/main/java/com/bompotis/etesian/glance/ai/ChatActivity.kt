@@ -75,6 +75,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Local.init(this)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c(Ui.BACKGROUND)) }
         frame = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -99,7 +100,8 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putLong(EXTRA_CHAT, chatId.coerceAtLeast(0)) }
 
-    override fun onDestroy() { super.onDestroy(); call?.cancel(); main.removeCallbacksAndMessages(null); io.shutdown() }
+    // a model on the phone is let go with the chat: it never stays in memory for nothing
+    override fun onDestroy() { super.onDestroy(); call?.cancel(); main.removeCallbacksAndMessages(null); io.shutdown(); Local.release() }
 
     private var fromList = false
 
@@ -232,7 +234,7 @@ class ChatActivity : AppCompatActivity() {
         val b = backend()
         sub.text = when {
             b == null -> getString(R.string.ai_set_up)
-            else -> listOf(b.label, model.ifEmpty { getString(R.string.ai_model_none) }).joinToString(" · ") +
+            else -> listOf(b.label, (LocalCatalogue.of(model)?.name ?: model).ifEmpty { getString(R.string.ai_model_none) }).joinToString(" · ") +
                 (if (status.isNotEmpty()) "\n$status" else "")
         }
         val busy = call != null

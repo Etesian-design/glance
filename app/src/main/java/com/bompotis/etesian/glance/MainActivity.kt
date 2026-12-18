@@ -259,7 +259,9 @@ class MainActivity : Activity() {
         askQuery = q
         asker.execute {
             val config = com.bompotis.etesian.glance.ai.Ai.config(this)
-            val b = config.default()?.takeIf { config.askAsYouType() }?.let { config.withKey(it) }
+            // never a model on the phone while typing: loading it takes seconds and the battery
+            val b = config.default()?.takeIf { config.askAsYouType() && it.preset.style != com.bompotis.etesian.glance.ai.ApiStyle.ON_DEVICE }
+                ?.let { config.withKey(it) }
             if (b == null || call.cancelled) { main.post { if (asking === call) asking = null }; return@execute }
             val text = StringBuilder()
             main.post { if (asking === call) { askBackend = b.id; askModel = b.model; adapter.preview = "" } }
