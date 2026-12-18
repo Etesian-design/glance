@@ -22,6 +22,8 @@
     <uses-permission android:name="com.bompotis.etesian.glance.permission.READ" />
     <!-- The weather place set in Etesian Settings (signature: only Glance built into the ROM gets it). -->
     <uses-permission android:name="com.bompotis.etesian.launcher.permission.WEATHER_PLACE" />
+    <!-- The AI settings, once Etesian Settings keeps them (docs/ai-settings-contract.md; signature). -->
+    <uses-permission android:name="com.bompotis.etesian.settings.permission.AI" />
 
     <queries>
         <intent>
@@ -29,6 +31,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <package android:name="com.bompotis.etesian.feeds" />
+        <provider android:authorities="com.bompotis.etesian.settings.ai" />
     </queries>
 
     <application
@@ -66,6 +69,14 @@
             android:exported="true"
             android:permission="com.bompotis.etesian.glance.permission.READ"
             android:taskAffinity="com.bompotis.etesian.glance.card"
+            android:theme="@style/Theme.Glance.Settings" />
+
+        <!-- The chats with AI backends; opened by Glance's search and, through Open, the launcher's. -->
+        <activity
+            android:name=".ai.ChatActivity"
+            android:exported="false"
+            android:taskAffinity="com.bompotis.etesian.glance.chat"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Glance.Settings" />
 
         <activity

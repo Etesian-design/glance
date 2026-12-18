@@ -22,6 +22,16 @@ class SearchTest {
         assertEquals(listOf(Kind.APP, Kind.CONTACT, Kind.FILE, Kind.WEB), s.map { it.kind })
     }
 
+    @Test fun chatsAmongTheOthersAskByTheWeb() {
+        val s = Searcher.arrange(listOf(
+            r(Kind.WEB, "Search the web", 1),
+            r(Kind.ASK, "Ask Claude", 1),
+            r(Kind.CHAT, "Photosynthesis", 45),
+            r(Kind.CONTACT, "Maria", 90),
+        ))
+        assertEquals(listOf(Kind.CONTACT, Kind.CHAT, Kind.ASK, Kind.WEB), s.map { it.kind })
+    }
+
     @Test fun duplicatesDroppedSectionsCapped() {
         val s = Searcher.arrange((1..9).map { r(Kind.CONTACT, "C$it", it) } +
             listOf(r(Kind.MESSAGE, "Maria: hi", 45, key = "msg:a"), r(Kind.MESSAGE, "Maria: hi (notif)", 70, key = "msg:a")), 4)

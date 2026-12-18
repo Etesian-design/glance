@@ -7,6 +7,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
 import com.bompotis.etesian.glance.news.NewsStore
+import com.bompotis.etesian.glance.search.Kind
 import com.bompotis.etesian.glance.search.Open
 import com.bompotis.etesian.glance.search.Searcher
 
@@ -16,7 +17,8 @@ import com.bompotis.etesian.glance.search.Searcher
  * - `news`: the ranked stories (section, title, source, link, time, topic, summary, image, outlets, open);
  *   changes are announced on [NEWS].
  * - call `search` (arg: the query; extras "perSection"): "sections", each with "kind", "title" and "results"
- *   (Result.toBundle); `refresh` (arg "force"); `fewer` (arg: a story's link); `state`.
+ *   (Result.toBundle). Kinds CHAT (earlier AI chats) and ASK (ask the AI backend) come with WEB unless "ai" is true;
+ *   unknown kinds are plain strings to a launcher, shown with Glance's icon; `refresh` (arg "force"); `fewer` (arg: a story's link); `state`.
  * A story's or result's "open" is an intent URI for Glance's [Open] activity, to start as is.
  */
 class GlanceProvider : ContentProvider() {
@@ -65,7 +67,12 @@ class GlanceProvider : ContentProvider() {
                     // "kinds": only those sources (Kind names), so a caller can ask each source on its own, all at once,
                     // and show each as it answers (the launcher does); the reply says which it searched.
                     val kinds = extras?.getStringArray("kinds")?.toSet()
-                    val sources = if (kinds == null) Searcher.all else Searcher.all.filter { it.kind.name in kinds }
+                    // Launchers that ask kind by kind from a list of their own (every one before the AI kinds) never ask
+                    // for CHAT or ASK: those come with WEB, so they show by the web search there too. A launcher that
+                    // knows them says so ("ai": true) and asks for them itself.
+                    val withWeb = kinds != null && "WEB" in kinds && extras?.getBoolean("ai") != true
+                    val asked = if (withWeb) kinds!! + setOf(Kind.CHAT.name, Kind.ASK.name) else kinds
+                    val sources = if (asked == null) Searcher.all else Searcher.all.filter { it.kind.name in asked }
                     if (kinds != null) out.putStringArray("kinds", kinds.toTypedArray())
                     val sections = Searcher.search(ctx, arg.orEmpty(), sources, perSection = extras?.getInt("perSection", Searcher.PER_SECTION)
                         ?: Searcher.PER_SECTION)

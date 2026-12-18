@@ -28,7 +28,8 @@ object Searcher {
     private val netPool = Executors.newFixedThreadPool(3)
 
     val all: List<Source> = listOf(AppsSource, ShortcutsSource, ContactsSource, SmsSource, NotificationsSource,
-        SettingsSource, FilesSource, NewsSource, WebSource)
+        SettingsSource, FilesSource, NewsSource, com.bompotis.etesian.glance.ai.ChatsSource,
+        com.bompotis.etesian.glance.ai.AskSource, WebSource)
 
     /**
      * The sections for [query]. [onUpdate] gets them again each time another source answers (on this thread);
@@ -84,7 +85,7 @@ object Searcher {
                 Section(kind, kind.section,
                     rs.sortedWith(compareByDescending<Result> { it.score }.thenByDescending { it.time }).take(perSection))
             }
-            .sortedWith(compareBy<Section> { if (it.kind == Kind.APP) 0 else if (it.kind == Kind.WEB) 2 else 1 }
+            .sortedWith(compareBy<Section> { if (it.kind == Kind.APP) 0 else if (it.kind == Kind.WEB || it.kind == Kind.ASK) 2 else 1 }
                 .thenByDescending { it.results.first().score }
                 .thenBy { it.kind.ordinal })
     }

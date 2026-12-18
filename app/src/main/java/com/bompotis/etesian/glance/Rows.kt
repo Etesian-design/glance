@@ -68,8 +68,16 @@ class Rows(
     }
 
     fun openFirst() {
-        (rows.firstOrNull { it is Row.ResultRow } as? Row.ResultRow)?.let { activity.open(it.result.open) }
+        (rows.firstOrNull { it is Row.ResultRow } as? Row.ResultRow)?.let { activity.openResult(it.result) }
     }
+
+    /** Ask as you type: the answer so far under the Ask row ([Preview]); null puts the query back. */
+    var preview: String? = null
+        set(v) {
+            field = v
+            val i = rows.indexOfFirst { it is Row.ResultRow && it.result.kind == Kind.ASK }
+            if (i >= 0) notifyItemChanged(i)
+        }
 
     override fun getItemCount() = rows.size
     override fun getItemViewType(position: Int) = when (rows[position]) {
@@ -159,14 +167,16 @@ class Rows(
         icon.setImageDrawable(iconFor(r))
         val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(text(16f, Ui.PRIMARY).apply { text = r.title; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        if (r.subtitle.isNotEmpty()) texts.addView(text(13.5f, Ui.SECONDARY).apply {
-            text = r.subtitle; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        val answer = preview?.takeIf { r.kind == Kind.ASK }
+        val sub = answer?.trim()?.replace(Regex("\\s+"), " ")?.ifEmpty { "…" } ?: r.subtitle
+        if (sub.isNotEmpty()) texts.addView(text(13.5f, if (answer != null) Ui.PRIMARY else Ui.SECONDARY).apply {
+            text = sub; maxLines = if (answer != null) 4 else 2; ellipsize = TextUtils.TruncateAt.END
         })
         row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (r.time > 0 && r.kind in setOf(Kind.MESSAGE, Kind.NOTIFICATION, Kind.FILE, Kind.NEWS, Kind.FEED))
+        if (r.time > 0 && r.kind in setOf(Kind.MESSAGE, Kind.NOTIFICATION, Kind.FILE, Kind.NEWS, Kind.FEED, Kind.CHAT))
             row.addView(text(12f, Ui.SECONDARY).apply { text = Ui.ago(r.time); setPadding(px(8), 0, 0, 0) })
         row.contentDescription = "result:${r.kind.name.lowercase()}:${r.title}"
-        row.setOnClickListener { activity.open(r.open) }
+        row.setOnClickListener { activity.openResult(r) }
     }
 
     private fun iconFor(r: Result): Drawable {

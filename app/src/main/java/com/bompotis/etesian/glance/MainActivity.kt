@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     companion object {
         /** Opened from a search key or the launcher's search: the keyboard comes up at once. */
         const val EXTRA_FOCUS_SEARCH = "focus_search"
+        /** Ask as you type waits this long after the last letter. */
+        private const val ASK_PAUSE_MS = 600L
     }
 
     private lateinit var field: EditText
@@ -149,8 +151,10 @@ class MainActivity : Activity() {
     }
 
     private fun onQuery(q: String) {
+        val changed = q.trim() != query
         query = q.trim()
         updateAction()
+        if (changed || asking == null && askAnswer.isEmpty()) askLater()
         val seq = ++searchSeq
         if (query.isEmpty()) { showNews(); return }
         main.postDelayed({
@@ -224,6 +228,72 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         NewsStore.unlisten(newsChanged)
+        // Nothing is asked while Glance is away.
+        main.removeCallbacks(askRunnable); asking?.cancel()
+    }
+
+    // ── Ask as you type ─────────────────────────────────────────────────────────────────────────────────────────────
+    // On (Settings → AI) and a question typed (3 words, or ending in "?"): after a pause the default backend answers
+    // under the Ask row as it streams. A new letter cancels it. Tapping Ask keeps that exchange as a chat.
+
+    private val asker = Executors.newSingleThreadExecutor()
+    private var asking: com.bompotis.etesian.glance.ai.Call? = null
+    private var askQuery = ""
+    private var askAnswer = ""
+    private var askDone = false
+    private var askBackend = ""
+    private var askModel = ""
+    private val askRunnable = Runnable { askNow() }
+
+    private fun askLater() {
+        main.removeCallbacks(askRunnable)
+        asking?.cancel(); asking = null
+        askAnswer = ""; askDone = false; askQuery = ""
+        adapter.preview = null
+        if (com.bompotis.etesian.glance.ai.AskSource.worthAsking(query)) main.postDelayed(askRunnable, ASK_PAUSE_MS)
+    }
+
+    private fun askNow() {
+        val q = query
+        val call = com.bompotis.etesian.glance.ai.Call().also { asking = it }
+        askQuery = q
+        asker.execute {
+            val config = com.bompotis.etesian.glance.ai.Ai.config(this)
+            val b = config.default()?.takeIf { config.askAsYouType() }?.let { config.withKey(it) }
+            if (b == null || call.cancelled) { main.post { if (asking === call) asking = null }; return@execute }
+            val text = StringBuilder()
+            main.post { if (asking === call) { askBackend = b.id; askModel = b.model; adapter.preview = "" } }
+            val r = runCatching {
+                com.bompotis.etesian.glance.ai.Client.chat(b, listOf(com.bompotis.etesian.glance.ai.Message(
+                    com.bompotis.etesian.glance.ai.Message.USER, q)), call = call) { piece ->
+                    text.append(piece); val now = text.toString()
+                    main.post { if (asking === call) { askAnswer = now; adapter.preview = now } }
+                }
+            }
+            main.post {
+                if (asking !== call) return@post
+                asking = null
+                askDone = r.isSuccess && !call.cancelled
+                r.exceptionOrNull()?.let { adapter.preview = it.message }
+            }
+        }
+    }
+
+    /** A result tapped (or Enter): Ask keeps the answer already shown as a chat instead of asking again. */
+    fun openResult(r: com.bompotis.etesian.glance.search.Result) {
+        if (r.kind == com.bompotis.etesian.glance.search.Kind.ASK && askDone && askQuery == query && askAnswer.isNotEmpty()) {
+            val q = askQuery; val a = askAnswer; val b = askBackend; val m = askModel
+            asker.execute {
+                val store = com.bompotis.etesian.glance.ai.ChatStore.of(this)
+                val id = store.create(q, b, m)
+                store.add(id, com.bompotis.etesian.glance.ai.Message(com.bompotis.etesian.glance.ai.Message.USER, q))
+                store.add(id, com.bompotis.etesian.glance.ai.Message(com.bompotis.etesian.glance.ai.Message.ASSISTANT, a))
+                main.post { open(com.bompotis.etesian.glance.ai.ChatActivity.open(this, id)) }
+            }
+            return
+        }
+        if (r.kind == com.bompotis.etesian.glance.search.Kind.ASK) { main.removeCallbacks(askRunnable); asking?.cancel() }
+        open(r.open)
     }
 
     @Deprecated("Back clears the search first")

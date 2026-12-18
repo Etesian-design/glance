@@ -15,6 +15,10 @@ enum class Kind(val section: String) {
     FILE("Files"),
     NEWS("News"),
     FEED("Feeds"),
+    /** Earlier chats with an AI backend (Glance's ai package). */
+    CHAT("Chats"),
+    /** The query asked of an AI backend; sits by the web search. */
+    ASK("Ask"),
     WEB("Web"),
 }
 
