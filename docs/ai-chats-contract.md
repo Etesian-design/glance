@@ -16,7 +16,7 @@ Authority `com.bompotis.etesian.glance.ai.chats`. Every cursor is notified on `c
 |---|---|
 | `/chats` | `_id`, `title`, `backend` (id), `backend_label`, `provider` (preset id), `provider_name`, `model`, `last_text`, `last_role` (`user`/`assistant`), `updated` (ms), `unread` (0/1: an answer came since the chat was last read), `busy` (0/1) |
 | `/chats/<id>` | the same, one row |
-| `/chats/<id>/messages` | `_id`, `kind` (`user`, `assistant`, `tool`), `text` (Markdown for `assistant`; for `tool`, the step in words), `detail` (`tool`: what it was given and gave back), `error` (0/1), `created` (ms) |
+| `/chats/<id>/messages` | `_id`, `kind` (`user`, `assistant`, `tool`), `text` (Markdown for `assistant`; for `tool`, the step in words), `detail` (`tool`: what it was given and gave back), `error` (0/1), `created` (ms), `html` (`assistant`: the Markdown as simple HTML for `android.text.Html`) |
 | `/chats/<id>/state` | `busy`, `status` (what is happening, or what the last turn left to say: an error, "Stopped"), `pending` (the tool waiting for the user's yes, in words; null when none waits) |
 | `/backends` | `_id`, `label`, `provider`, `provider_name`, `model`, `is_default` |
 

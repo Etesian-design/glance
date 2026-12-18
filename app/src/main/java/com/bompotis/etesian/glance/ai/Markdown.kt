@@ -120,4 +120,29 @@ object Markdown {
     private fun closes(s: String, from: Int, mark: String): Boolean { val j = s.indexOf(mark, from); return j > from }
     /** `_` inside a word (snake_case) is not italic. */
     private fun wordStart(s: String, i: Int) = s[i] == '*' || i == 0 || !s[i - 1].isLetterOrDigit()
+
+    /**
+     * The markdown as simple HTML for another app to draw with android.text.Html (Messaging's AI chats): headings,
+     * paragraphs, list items (their markers kept as text), quotes, rules, code in <tt>, bold, italic, strike, links.
+     */
+    fun html(text: String): String = buildString {
+        fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        fun runs(rs: List<Run>) = rs.joinToString("") { r ->
+            var t = esc(r.text)
+            if (r.code) t = "<tt>$t</tt>"
+            if (r.bold) t = "<b>$t</b>"
+            if (r.italic) t = "<i>$t</i>"
+            if (r.strike) t = "<s>$t</s>"
+            if (r.link != null) t = "<a href=\"${esc(r.link)}\">$t</a>"
+            t
+        }
+        for (b in parse(text)) when (b) {
+            is Block.Heading -> append("<p><b>").append(runs(b.runs)).append("</b></p>")
+            is Block.Paragraph -> append("<p>").append(runs(b.runs)).append("</p>")
+            is Block.Item -> append("<p>").append("&nbsp;&nbsp;".repeat(b.depth + 1)).append(esc(b.marker)).append(" ").append(runs(b.runs)).append("</p>")
+            is Block.Quote -> append("<blockquote>").append(runs(b.runs)).append("</blockquote>")
+            Block.Rule -> append("<p>―――</p>")
+            is Block.Code -> append("<p><tt>").append(esc(b.text).replace("\n", "<br>").replace("  ", "&nbsp; ")).append("</tt></p>")
+        }
+    }
 }

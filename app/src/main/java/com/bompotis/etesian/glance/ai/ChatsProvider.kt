@@ -30,7 +30,7 @@ class ChatsProvider : ContentProvider() {
 
         val CHAT_COLUMNS = arrayOf("_id", "title", "backend", "backend_label", "provider", "provider_name", "model",
             "last_text", "last_role", "updated", "unread", "busy")
-        val MESSAGE_COLUMNS = arrayOf("_id", "kind", "text", "detail", "error", "created")
+        val MESSAGE_COLUMNS = arrayOf("_id", "kind", "text", "detail", "error", "created", "html")
         val STATE_COLUMNS = arrayOf("busy", "status", "pending")
         val BACKEND_COLUMNS = arrayOf("_id", "label", "provider", "provider_name", "model", "is_default")
     }
@@ -140,7 +140,7 @@ object ChatRows {
     fun detail(args: String, result: String): String = "Given\n" + pretty(args) + "\n\nGave back\n" + pretty(result).take(4000)
 
     /**
-     * A message as Messaging shows it ([ChatsProvider.MESSAGE_COLUMNS]): the user's and the model's words (the text still being
+     * A message as Messaging shows it (an answer also as simple HTML: [Markdown.html]) ([ChatsProvider.MESSAGE_COLUMNS]): the user's and the model's words (the text still being
      * written when [live]), a tool step as its line with what it was given and gave back; an answer that only
      * called tools is left out (its steps follow it).
      */
@@ -149,11 +149,11 @@ object ChatRows {
         val tool = ToolJson.of(m)
         return when {
             tool != null -> arrayOf(st.id, "tool", ToolJson.line(m).ifEmpty { tool.first.name }, detail(tool.first.arguments, m.content),
-                if (tool.second) 1 else 0, st.created)
-            m.role == Message.USER -> arrayOf(st.id, "user", m.content, "", 0, st.created)
+                if (tool.second) 1 else 0, st.created, "")
+            m.role == Message.USER -> arrayOf(st.id, "user", m.content, "", 0, st.created, "")
             m.role == Message.ASSISTANT -> {
                 val text = live ?: m.content
-                if (text.isEmpty() && ToolJson.calls(m).isNotEmpty()) null else arrayOf(st.id, "assistant", text, "", 0, st.created)
+                if (text.isEmpty() && ToolJson.calls(m).isNotEmpty()) null else arrayOf(st.id, "assistant", text, "", 0, st.created, Markdown.html(text))
             }
             else -> null
         }

@@ -11,8 +11,8 @@ class ChatsProviderTest {
     private fun st(id: Long, m: Message) = Stored(id, 7, m, 1000L + id)
 
     @Test fun userAndAnswerAsTheyAre() {
-        assertArrayEquals(arrayOf<Any?>(1L, "user", "hi", "", 0, 1001L), ChatRows.row(st(1, Message(Message.USER, "hi")), null))
-        assertArrayEquals(arrayOf<Any?>(2L, "assistant", "**hello**", "", 0, 1002L),
+        assertArrayEquals(arrayOf<Any?>(1L, "user", "hi", "", 0, 1001L, ""), ChatRows.row(st(1, Message(Message.USER, "hi")), null))
+        assertArrayEquals(arrayOf<Any?>(2L, "assistant", "**hello**", "", 0, 1002L, "<p><b>hello</b></p>"),
             ChatRows.row(st(2, Message(Message.ASSISTANT, "**hello**")), null))
     }
 
@@ -38,6 +38,12 @@ class ChatsProviderTest {
     @Test fun aRefusedToolIsAnErrorNamedByItsTool() {
         val r = ChatRows.row(st(6, ToolJson.result(ToolCall("c2", "open_url", "{}"), ToolResult("The user did not allow this", true))), null)!!
         assertEquals("open_url", r[2]); assertEquals(1, r[4])
+    }
+
+    @Test fun answersAsSimpleHtmlForAnotherApp() {
+        val h = Markdown.html("# Title\n\nSome *it* and `x<y`\n\n- one\n\n```\na  b\n```\n\n[site](https://e.org)")
+        assertTrue(h, h.contains("<p><b>Title</b></p>") && h.contains("<i>it</i>") && h.contains("<tt>x&lt;y</tt>"))
+        assertTrue(h, h.contains("• one") && h.contains("<tt>a&nbsp; b</tt>") && h.contains("<a href=\"https://e.org\">site</a>"))
     }
 
     @Test fun longResultsAreCut() {
