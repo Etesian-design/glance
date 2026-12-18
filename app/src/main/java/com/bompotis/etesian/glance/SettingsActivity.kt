@@ -319,8 +319,10 @@ class SettingsActivity : AppCompatActivity() {
         }
         field(R.string.ai_label, b.label) { v -> if (v.isNotEmpty()) edit { it.copy(label = v) } }
         // a server of the user's own starts empty: the preset's address is only an example (a hint)
-        field(R.string.ai_url, b.baseUrl, hint = p.defaultUrl) { v -> edit { it.copy(baseUrl = v) } }
-        if (p.auth != Auth.NONE && own != null) {
+        val paired = CloudCompanion.viaBridge(b)
+        if (paired) { addView(Kit.header(c, s(R.string.ai_url))); addView(Kit.note(c, s(R.string.ai_cc_via_pairing))) }
+        else field(R.string.ai_url, b.baseUrl, hint = p.defaultUrl) { v -> edit { it.copy(baseUrl = v) } }
+        if (p.auth != Auth.NONE && own != null && !paired) {
             addView(Kit.header(c, s(R.string.ai_key)))
             addView(Kit.boxed(c, Kit.field(c, s(R.string.ai_key), changed = { v -> if (v.isNotBlank()) own.save(own.backend(id)!!, v.trim()) }).apply {
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -338,8 +340,9 @@ class SettingsActivity : AppCompatActivity() {
                 main.post {
                     r.onFailure { toast(it.message.orEmpty()) }.onSuccess { ms ->
                         if (ms.isEmpty()) { toast(s(R.string.ai_no_models)); return@onSuccess }
-                        Kit.Sheet.choose(c, s(R.string.ai_model), ms.map { it.name }, ms.indexOfFirst { it.id == modelField.text.toString() },
-                            ms.map { if (it.name == it.id) null else it.id }) { i -> if (own != null) { edit { it.copy(model = ms[i].id) }; reload() } }
+                        val shown = ms.map { if (it.name == it.id) CloudCompanion.modelName(withKey, it.id) else it.name }
+                        Kit.Sheet.choose(c, s(R.string.ai_model), shown, ms.indexOfFirst { it.id == modelField.text.toString() },
+                            ms.mapIndexed { i, m -> if (shown[i] == m.id) null else m.id }) { i -> if (own != null) { edit { it.copy(model = ms[i].id) }; reload() } }
                     }
                 }
             }
@@ -415,6 +418,10 @@ class SettingsActivity : AppCompatActivity() {
                 ccNotes[b.id] = when {
                     err != null -> err
                     ai == null || !ai.configured -> s(R.string.ai_cc_off)
+                    ai.gateway != null -> {
+                        own.backend(b.id)?.let { own.save(CloudCompanion.apply(it, ai)) }
+                        s(R.string.ai_cc_found_gateway, ai.gateway.providers.values.joinToString(", ").ifEmpty { "—" })
+                    }
                     else -> {
                         own.backend(b.id)?.let { own.save(CloudCompanion.apply(it, ai)) }
                         s(if (ai.ollama) R.string.ai_cc_found_ollama else R.string.ai_cc_found, ai.url) +

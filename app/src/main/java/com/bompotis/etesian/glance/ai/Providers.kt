@@ -85,10 +85,12 @@ object Providers {
         Preset(CUSTOM, "OpenAI-compatible server", ApiStyle.OPENAI_CHAT, "http://192.168.1.10:8080/v1", Auth.BEARER,
             keyRequired = false, models = ModelListing.OPENAI_MODELS, chatPath = "/chat/completions", ownServer = true,
             notes = "llama.cpp server, vLLM, LM Studio…: the address up to /v1; a key only if it asks for one"),
-        // Open WebUI as Cloud Companion runs it (its AI models feature); a paired phone finds the address (CloudCompanion)
-        Preset(CLOUD_COMPANION, "Cloud Companion", ApiStyle.OPENAI_CHAT, "http://cloud-companion.local:3000", Auth.BEARER,
-            keyRequired = true, models = ModelListing.OPEN_WEBUI_MODELS, chatPath = "/api/chat/completions", ownServer = true,
-            notes = "The AI models of your Cloud Companion (Open WebUI); an API key from Open WebUI's Settings → Account → API keys"),
+        // Cloud Companion's AI gateway (OpenAI's API in front of the services its owner connected). A paired phone reaches
+        // it through the Companion app, signed as the phone (address "companion:/phe/ai/v1", no key: CloudCompanion);
+        // otherwise its address and an API key from Cloud Companion's Settings → AI → Other apps.
+        Preset(CLOUD_COMPANION, "Cloud Companion", ApiStyle.OPENAI_CHAT, "https://cloud-companion.local/phe/ai/v1", Auth.BEARER,
+            keyRequired = true, models = ModelListing.OPENAI_MODELS, chatPath = "/chat/completions", ownServer = true,
+            notes = "Every AI service your Cloud Companion connects; on a phone paired with it no key is needed"),
         Preset(ON_DEVICE, "On this phone", ApiStyle.ON_DEVICE, "", Auth.NONE, keyRequired = false,
             models = ModelListing.ON_DEVICE_FILES, chatPath = "",
             notes = "A model that runs on the phone itself: nothing leaves it; slower, and it uses the battery while it answers"),

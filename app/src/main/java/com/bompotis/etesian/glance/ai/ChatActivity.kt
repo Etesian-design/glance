@@ -265,7 +265,7 @@ class ChatActivity : AppCompatActivity() {
         val b = backend()
         sub.text = when {
             b == null -> getString(R.string.ai_set_up)
-            else -> listOf(b.label, (LocalCatalogue.of(model)?.name ?: model).ifEmpty { getString(R.string.ai_model_none) }).joinToString(" · ") +
+            else -> listOf(b.label, (LocalCatalogue.of(model)?.name ?: CloudCompanion.modelName(b, model)).ifEmpty { getString(R.string.ai_model_none) }).joinToString(" · ") +
                 ChatEngine.status(chatId).let { st -> if (st.isNotEmpty()) "\n$st" else "" }
         }
         val busy = chatId > 0 && ChatEngine.busy(chatId)
@@ -329,7 +329,7 @@ class ChatActivity : AppCompatActivity() {
         val all = config.backends()
         if (all.isEmpty()) return
         Kit.Sheet.choose(this, getString(R.string.ai_choose_backend), all.map { it.label }, all.indexOfFirst { it.id == backend()?.id },
-            all.map { Providers.of(it.provider).name + " · " + it.model }) { i ->
+            all.map { Providers.of(it.provider).name + " · " + CloudCompanion.modelName(it, it.model) }) { i ->
             backendId = all[i].id; model = all[i].model; saveChoice()
         }
     }

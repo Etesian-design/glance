@@ -14,6 +14,7 @@ object Requests {
     /** The base without a trailing slash; a bare host gets http:// (servers at home rarely have certificates). */
     fun base(b: Backend): String {
         val u = b.baseUrl.trim().ifEmpty { b.preset.defaultUrl }.trimEnd('/')
+        if (u.startsWith(CloudCompanion.SCHEME)) return u
         return if (u.startsWith("http://") || u.startsWith("https://")) u else "http://$u"
     }
 
@@ -21,7 +22,8 @@ object Requests {
         put("Content-Type", "application/json")
         put("User-Agent", "EtesianGlance")
         val key = b.key.trim()
-        when (b.preset.auth) {
+        // through the Companion app the phone's signature is the sign-in: no key
+        if (!b.baseUrl.trim().startsWith(CloudCompanion.SCHEME)) when (b.preset.auth) {
             Auth.BEARER -> if (key.isNotEmpty()) put("Authorization", "Bearer $key")
             Auth.X_API_KEY -> if (key.isNotEmpty()) put("x-api-key", key)
             Auth.NONE -> {}

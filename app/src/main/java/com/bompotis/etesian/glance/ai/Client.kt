@@ -80,8 +80,8 @@ object Client {
                     is Chunk.Stop -> {}
                 }
             }
-            open(r, call) { c ->
-                c.inputStream.reader(Charsets.UTF_8).use { rd ->
+            open(b, r, call) { input ->
+                input.reader(Charsets.UTF_8).use { rd ->
                     val buf = CharArray(2048)
                     while (!call.cancelled && !done && error == null) {
                         val n = rd.read(buf)
@@ -103,16 +103,17 @@ object Client {
             for (r in Requests.models(b)) {
                 try {
                     var body = ""
-                    open(r, call) { c -> body = c.inputStream.reader(Charsets.UTF_8).use { it.readText() } }
+                    open(b, r, call) { input -> body = input.reader(Charsets.UTF_8).use { it.readText() } }
                     return runCatching { Requests.parseModels(body) }.getOrElse { throw AiException("The server's model list was not understood") }
                 } catch (e: AiException) { last = e }
             }
             throw last ?: AiException("No models")
         }
 
-        /** Sends [r] and gives the connection to [read] when it answered 2xx; any failure as an [AiException]. */
-        private fun open(r: Request, call: Call, read: (HttpURLConnection) -> Unit) {
+        /** Sends [r] and gives the answer's body to [read] when it answered 2xx; any failure as an [AiException]. */
+        private fun open(b: Backend, r: Request, call: Call, read: (java.io.InputStream) -> Unit) {
             if (call.cancelled) return
+            if (CloudCompanion.viaBridge(b)) return bridged(r, call, read)
             val c = try { URL(r.url).openConnection() as HttpURLConnection } catch (e: Exception) {
                 throw AiException("The server address is not valid")
             }
@@ -133,7 +134,7 @@ object Client {
                     val detail = Requests.errorMessage(body)
                     throw AiException(httpError(code, detail), code, detail ?: body.take(500))
                 }
-                read(c)
+                read(c.inputStream)
             } catch (e: AiException) {
                 throw e
             } catch (e: IOException) {
@@ -144,6 +145,31 @@ object Client {
                 c.disconnect()
             }
         }
+    }
+
+    /**
+     * [r] through the Companion app to Cloud Companion's gateway, signed as the phone: the same answers as over HTTP,
+     * streamed the same way.
+     */
+    private fun bridged(r: Request, call: Call, read: (java.io.InputStream) -> Unit) {
+        val bridge = CloudCompanion.bridge ?: throw AiException("This Glance can't reach Cloud Companion through the Companion app: use its address and an API key")
+        val ctx = CloudCompanion.app ?: throw AiException("Cloud Companion is not ready yet: try again")
+        val res = try { bridge.open(ctx, r.method, CloudCompanion.path(r.url), r.body, call) } catch (e: AiException) {
+            if (call.cancelled) return else throw e
+        }
+        try {
+            if (res.status !in 200..299) {
+                val body = runCatching { res.body.reader(Charsets.UTF_8).use { it.readText() } }.getOrNull().orEmpty()
+                val detail = Requests.errorMessage(body)
+                throw AiException(httpError(res.status, detail), res.status, detail ?: body.take(500))
+            }
+            read(res.body)
+        } catch (e: AiException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            if (call.cancelled) return
+            throw AiException(e.message ?: "Cloud Companion could not be reached")
+        } finally { runCatching { res.body.close() } }
     }
 
     /** What an HTTP status means for the user, with the server's own words when it gave some. */

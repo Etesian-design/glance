@@ -31,7 +31,8 @@ class GlanceProvider : ContentProvider() {
         val COLUMNS = arrayOf("section", "title", "source", "link", "time", "topic", "summary", "image", "outlets", "open")
     }
 
-    override fun onCreate() = true
+    // the process starts here: requests made away from a screen (Messaging's chats) reach Cloud Companion with it
+    override fun onCreate(): Boolean { context?.let { com.bompotis.etesian.glance.ai.CloudCompanion.init(it) }; return true }
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?,
                        sortOrder: String?): Cursor? {
