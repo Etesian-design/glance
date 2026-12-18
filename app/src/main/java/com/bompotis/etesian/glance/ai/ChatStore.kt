@@ -19,7 +19,7 @@ data class Hit(val chat: Chat, val messageId: Long, val snippet: String)
  * what is not text: tool calls and results), and a full-text index (FTS4) over the messages for search. Older phones'
  * SQLite without the unicode61 tokenizer fall back to the simple one; without FTS at all, LIKE.
  */
-class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats.db", null, 1) {
+class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats.db", null, 2) {
     companion object {
         @Volatile private var one: ChatStore? = null
         fun of(ctx: Context): ChatStore = one ?: synchronized(this) { one ?: ChatStore(ctx.applicationContext).also { one = it } }
@@ -55,7 +55,7 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, backend TEXT NOT NULL, " +
-            "model TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
+            "model TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE, " +
             "role TEXT NOT NULL, content TEXT NOT NULL, extra TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX messages_chat ON messages(chat, id)")
@@ -78,7 +78,31 @@ class ChatStore private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "chats
         fts = db.rawQuery("SELECT 1 FROM sqlite_master WHERE name = 'messages_fts'", null).use { it.moveToFirst() }
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        // 2: what was read (Messaging's unread chats): what is there now counts as read
+        if (old < 2) {
+            db.execSQL("ALTER TABLE chats ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE chats SET seen = IFNULL((SELECT MAX(id) FROM messages m WHERE m.chat = chats.id), 0)")
+        }
+    }
+
+    /** A chat for a list: its newest words (an answer's or the user's; tool steps skipped) and whether an answer came unread. */
+    data class Summary(val chat: Chat, val last: String, val lastRole: String, val unread: Boolean)
+
+    fun summaries(limit: Int = 200): List<Summary> = readableDatabase.rawQuery(
+        "SELECT $chatCols, " +
+            "(SELECT m.content FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
+            "(SELECT m.role FROM messages m WHERE m.chat = c.id AND m.role IN ('user','assistant') AND m.content <> '' ORDER BY m.id DESC LIMIT 1), " +
+            "EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.id AND m.role = 'assistant' AND m.content <> '' AND m.id > c.seen) " +
+            "FROM chats c ORDER BY c.updated DESC LIMIT $limit", null).use { c ->
+        buildList { while (c.moveToNext()) add(Summary(chat(c), c.getString(6).orEmpty(), c.getString(7).orEmpty(), c.getInt(8) != 0)) }
+    }
+
+    /** Everything in the chat so far is read. */
+    fun markSeen(chat: Long) {
+        writableDatabase.execSQL("UPDATE chats SET seen = IFNULL((SELECT MAX(id) FROM messages m WHERE m.chat = chats.id), 0) WHERE id = ?",
+            arrayOf<Any>(chat))
+    }
 
     private fun chat(c: android.database.Cursor, at: Int = 0) =
         Chat(c.getLong(at), c.getString(at + 1), c.getString(at + 2), c.getString(at + 3), c.getLong(at + 4), c.getLong(at + 5))

@@ -42,14 +42,29 @@ class ChatActivity : AppCompatActivity() {
         /** All chats. */
         fun list(ctx: Context): Intent = base(ctx)
 
+        /** Messaging's AI chat screen (docs/ai-chats-contract.md): the same extras as here. */
+        const val MESSAGING_ACTION = "com.bompotis.etesian.messaging.AI_CHAT"
+        private const val PERMISSION = "com.bompotis.etesian.glance.permission.AI_CHATS"
+
+        /**
+         * Where chats open: Messaging, which shows them beside the texts, when the ROM's Messaging has the screen (an app
+         * holding the AI_CHATS permission); else here. Only such an app ever gets a prompt.
+         */
+        private fun where(ctx: Context, data: String): Intent {
+            val pm = ctx.packageManager
+            val m = Intent(MESSAGING_ACTION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val pkg = pm.queryIntentActivities(m, 0).map { it.activityInfo.packageName }
+                .firstOrNull { pm.checkPermission(PERMISSION, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+            return (if (pkg != null) m.setPackage(pkg) else base(ctx)).setData(android.net.Uri.parse(data))
+        }
+
         /** A chat, at [message] when given. Distinct data so each is its own intent. */
         fun open(ctx: Context, chat: Long, message: Long = 0): Intent =
-            base(ctx).putExtra(EXTRA_CHAT, chat).putExtra(EXTRA_MESSAGE, message).setData(android.net.Uri.parse("glance:chat/$chat/$message"))
+            where(ctx, "glance:chat/$chat/$message").putExtra(EXTRA_CHAT, chat).putExtra(EXTRA_MESSAGE, message)
 
         /** A new chat with [backend], [prompt] sent at once. */
         fun ask(ctx: Context, prompt: String, backend: String): Intent =
-            base(ctx).putExtra(EXTRA_PROMPT, prompt).putExtra(EXTRA_BACKEND, backend)
-                .setData(android.net.Uri.parse("glance:ask/${prompt.hashCode()}"))
+            where(ctx, "glance:ask/${prompt.hashCode()}").putExtra(EXTRA_PROMPT, prompt).putExtra(EXTRA_BACKEND, backend)
     }
 
     private val io = Executors.newSingleThreadExecutor()
@@ -63,8 +78,6 @@ class ChatActivity : AppCompatActivity() {
     private var backendId: String? = null
     private var model = ""
     private var messages = mutableListOf<Stored>()
-    private var call: Call? = null
-    private var status = ""
 
     private val d by lazy { resources.displayMetrics.density }
     private fun px(v: Float) = (v * d).toInt()
@@ -73,6 +86,7 @@ class ChatActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Local.init(this)
+        ChatEngine.watch(watcher)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c(Ui.BACKGROUND)) }
         frame = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -85,7 +99,7 @@ class ChatActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 // Back from a chat opened from the list goes to the list; from search, out.
-                if (chatId != 0L && fromList) { stop(); showList() } else finish()
+                if (chatId != 0L && fromList) { showList() } else finish()
             }
         })
         val saved = savedInstanceState?.getLong(EXTRA_CHAT, Long.MIN_VALUE) ?: Long.MIN_VALUE
@@ -93,12 +107,29 @@ class ChatActivity : AppCompatActivity() {
         handle(intent)
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); stop(); fromList = false; handle(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); fromList = false; handle(intent) }
 
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putLong(EXTRA_CHAT, chatId.coerceAtLeast(0)) }
 
     // a model on the phone is let go with the chat: it never stays in memory for nothing
-    override fun onDestroy() { super.onDestroy(); call?.cancel(); main.removeCallbacksAndMessages(null); io.shutdown(); Local.release() }
+    // what was shown is read (Messaging's list marks unread answers)
+    override fun onPause() { super.onPause(); val id = chatId; if (id > 0) io.execute { store.markSeen(id) } }
+
+    // (a turn carries on without this screen: ChatEngine runs it, and Messaging may show it)
+    override fun onDestroy() {
+        super.onDestroy(); ChatEngine.unwatch(watcher); main.removeCallbacksAndMessages(null); io.shutdown()
+        if (chatId <= 0 || !ChatEngine.busy(chatId)) Local.release()
+    }
+
+    private val watcher = object : ChatEngine.Watcher {
+        override fun added(st: Stored) {
+            if (st.chat != chatId || !::list.isInitialized || messages.any { it.id == st.id }) return
+            add(st)
+        }
+        override fun changed(chat: Long, id: Long, text: String, extra: String?) { if (chat == chatId && ::list.isInitialized) replyChanged(id, text, extra) }
+        override fun removed(chat: Long, id: Long) { if (chat == chatId && ::list.isInitialized) remove(id) }
+        override fun state(chat: Long) { if (chat == chatId && ::sub.isInitialized) { updateHead(); showPending() } }
+    }
 
     private var fromList = false
 
@@ -133,7 +164,7 @@ class ChatActivity : AppCompatActivity() {
                 (getChildAt(0) as? LinearLayout)?.let { t -> (t.findViewWithTag<TextView>("title"))?.apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END } }
                 setOnLongClickListener {
                     Kit.Sheet.menu(this@ChatActivity, getString(R.string.ai_delete_chat_q), listOf(Kit.Sheet.Item(getString(R.string.ai_delete)) {
-                        io.execute { store.delete(ch.id); main.post { showList() } }
+                        io.execute { ChatEngine.delete(this@ChatActivity, ch.id); main.post { showList() } }
                     })); true
                 }
             })
@@ -157,18 +188,19 @@ class ChatActivity : AppCompatActivity() {
         backendId = (config.backend(backend) ?: config.default())?.id
         model = backend()?.model.orEmpty()
         messages = mutableListOf()
-        status = ""
         buildChat(getString(R.string.ai_new_chat))
     }
 
     private fun showChat(id: Long, at: Long = 0) {
         val ch = store.chat(id) ?: return showList()
         chatId = id
+        io.execute { store.markSeen(id) }
         backendId = ch.backend
         model = ch.model.ifEmpty { backend()?.model.orEmpty() }
-        messages = store.messages(id).toMutableList()
-        status = ""
+        // an answer still being written: its text so far, not the store's (saved only every second or so)
+        messages = store.messages(id).map { st -> ChatEngine.live(st.id)?.let { st.copy(message = st.message.copy(content = it)) } ?: st }.toMutableList()
         buildChat(ch.title)
+        showPending()
         val i = messages.indexOfFirst { it.id == at }
         list.scrollToPosition(if (i >= 0) i else (adapter.itemCount - 1).coerceAtLeast(0))
     }
@@ -222,7 +254,7 @@ class ChatActivity : AppCompatActivity() {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NONE
         }
         bar.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        sendButton = Kit.iconButton(this, R.drawable.ic_up, getString(R.string.ai_send)) { if (call != null) stop() else send(input.text.toString()) }
+        sendButton = Kit.iconButton(this, R.drawable.ic_up, getString(R.string.ai_send)) { if (chatId > 0 && ChatEngine.busy(chatId)) stop() else send(input.text.toString()) }
         bar.addView(sendButton)
         frame.addView(bar)
         updateHead()
@@ -234,15 +266,13 @@ class ChatActivity : AppCompatActivity() {
         sub.text = when {
             b == null -> getString(R.string.ai_set_up)
             else -> listOf(b.label, (LocalCatalogue.of(model)?.name ?: model).ifEmpty { getString(R.string.ai_model_none) }).joinToString(" · ") +
-                (if (status.isNotEmpty()) "\n$status" else "")
+                ChatEngine.status(chatId).let { st -> if (st.isNotEmpty()) "\n$st" else "" }
         }
-        val busy = call != null
+        val busy = chatId > 0 && ChatEngine.busy(chatId)
         sendButton.setImageResource(if (busy) R.drawable.ic_clear else R.drawable.ic_up)
         sendButton.contentDescription = getString(if (busy) R.string.ai_stop else R.string.ai_send)
     }
 
-    /** A tool waiting for the user's yes: its line and the answer to give the waiting worker. */
-    private var pending: Pair<String, java.util.concurrent.CompletableFuture<Boolean>>? = null
     private lateinit var confirmBar: LinearLayout
     private lateinit var confirmText: TextView
     /** Tool rows opened to show their arguments and result. */
@@ -250,89 +280,12 @@ class ChatActivity : AppCompatActivity() {
 
     private fun send(text: String) {
         val prompt = text.trim()
-        val b = backend()?.let { config.withKey(it) }
-        if (prompt.isEmpty() || call != null) return
-        if (b == null) { toast(getString(R.string.ai_set_up)); return }
+        if (prompt.isEmpty() || (chatId > 0 && ChatEngine.busy(chatId))) return
+        if (backend() == null) { toast(getString(R.string.ai_set_up)); return }
         input.setText("")
-        status = ""
-        val m = model
-        val c = Call().also { call = it }
-        val history = messages.map { it.message } + Message(Message.USER, prompt)
+        val id = ChatEngine.send(this, chatId.coerceAtLeast(0), prompt, backendId, model) ?: return
+        if (chatId <= 0) { chatId = id; heading.text = ChatStore.title(prompt) }
         updateHead()
-        val existing = chatId
-        val notes = java.util.concurrent.CopyOnWriteArrayList<String>()
-        io.execute {
-            val chat = if (existing > 0) existing else store.create(prompt, b.id, m).also { id ->
-                main.post { chatId = id; heading.text = ChatStore.title(prompt) }
-            }
-            val userId = store.add(chat, Message(Message.USER, prompt))
-            main.post { add(Stored(userId, chat, Message(Message.USER, prompt), System.currentTimeMillis())) }
-            var replyId = 0L
-            val answer = StringBuilder()
-            var savedAt = 0L
-            var drawnAt = 0L
-            fun newReply() {
-                answer.setLength(0)
-                val id = store.add(chat, Message(Message.ASSISTANT, "")).also { replyId = it }
-                main.post { add(Stored(id, chat, Message(Message.ASSISTANT, ""), System.currentTimeMillis())) }
-            }
-            newReply()
-            val mcp = McpToolbox(if (b.tools) config.mcpReady() else emptyList())
-            c.alsoCancel += { mcp.cancel() }
-            val phone = PhoneTools(this, start = { i -> main.post { runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                .onFailure { toast(getString(R.string.ai_tool_no_app)) } } }, currentChat = { chatId })
-            val toolbox = Toolboxes(listOf(phone, mcp))
-            val agent = Agent(b, m, toolbox, c, object : Agent.Listener {
-                override fun text(piece: String) {
-                    answer.append(piece)
-                    val now = answer.toString(); val id = replyId
-                    if (System.currentTimeMillis() - savedAt > 1000) { store.setContent(id, now); savedAt = System.currentTimeMillis() }
-                    if (System.currentTimeMillis() - drawnAt < 80) return
-                    drawnAt = System.currentTimeMillis()
-                    main.post { replyChanged(id, answer.toString()) }
-                }
-                override fun answered(text: String, calls: List<ToolCall>) {
-                    val id = replyId; val extra = ToolJson.calls(calls)
-                    if (text.isEmpty() && calls.isEmpty()) { store.deleteMessage(id); main.post { remove(id) }; return }
-                    store.setContent(id, text); store.setExtra(id, extra)
-                    main.post { replyChanged(id, text, extra) }
-                }
-                override fun allow(call: ToolCall, line: String): Boolean {
-                    val f = java.util.concurrent.CompletableFuture<Boolean>()
-                    c.alsoCancel += { f.complete(false) }
-                    if (c.cancelled) return false
-                    main.post { ask(line, f) }
-                    return runCatching { f.get() }.getOrDefault(false)
-                }
-                override fun running(call: ToolCall, line: String) { main.post { status = "$line…"; updateHead() } }
-                override fun result(call: ToolCall, line: String, result: ToolResult) {
-                    val tm = ToolJson.result(call, result, line)
-                    val id = store.add(chat, tm)
-                    main.post { status = ""; add(Stored(id, chat, tm, System.currentTimeMillis())); updateHead() }
-                }
-                override fun nextAnswer() = newReply()
-                override fun toolsDropped() { notes += getString(R.string.ai_tools_dropped) }
-            })
-            val result = runCatching { agent.run(history) }
-            runCatching { toolbox.close() }
-            mcp.failures.forEach { notes += getString(R.string.ai_mcp_failed, it) }
-            // what was streamed before a failure or Stop stays; an empty answer goes
-            val left = answer.toString(); val lastId = replyId
-            val keep = store.messages(chat).firstOrNull { it.id == lastId }
-            if (keep != null && left.isEmpty() && keep.message.extra.isEmpty() && keep.message.content.isEmpty()) store.deleteMessage(lastId)
-            else if (keep != null && keep.message.content.isEmpty() && left.isNotEmpty()) store.setContent(lastId, left)
-            main.post {
-                if (call === c) call = null
-                hideConfirm()
-                messages.firstOrNull { it.id == lastId }?.let { st ->
-                    if (st.message.content.isEmpty() && st.message.extra.isEmpty() && left.isEmpty()) remove(lastId)
-                    else if (left.isNotEmpty() && st.message.content != left) replyChanged(lastId, left)
-                }
-                status = (listOfNotNull(result.exceptionOrNull()?.message ?: if (c.cancelled) getString(R.string.ai_stopped) else null) + notes)
-                    .joinToString("\n")
-                if (!isDestroyed) updateHead()
-            }
-        }
     }
 
     private fun add(st: Stored) {
@@ -345,18 +298,19 @@ class ChatActivity : AppCompatActivity() {
         if (i >= 0) { messages.removeAt(i); adapter.notifyItemRemoved(i) }
     }
 
-    /** Asks the user about a tool that leaves Glance: Allow runs it, Deny tells the model no. */
-    private fun ask(line: String, answer: java.util.concurrent.CompletableFuture<Boolean>) {
-        if (answer.isDone) return
-        pending = line to answer
+    /** Shows the tool waiting for the user's yes (ChatEngine.pending): Allow runs it, Deny tells the model no. */
+    private fun showPending() {
+        if (!::confirmBar.isInitialized) return
+        val line = if (chatId > 0) ChatEngine.pending(chatId) else null
+        if (line == null) { confirmBar.visibility = android.view.View.GONE; return }
         confirmText.text = getString(R.string.ai_tool_allow_q, line)
-        confirmBar.visibility = android.view.View.VISIBLE
-        list.scrollToPosition((adapter.itemCount - 1).coerceAtLeast(0))
+        if (confirmBar.visibility != android.view.View.VISIBLE) {
+            confirmBar.visibility = android.view.View.VISIBLE
+            list.scrollToPosition((adapter.itemCount - 1).coerceAtLeast(0))
+        }
     }
 
-    private fun answer(yes: Boolean) { pending?.second?.complete(yes); hideConfirm() }
-
-    private fun hideConfirm() { pending?.second?.complete(false); pending = null; if (::confirmBar.isInitialized) confirmBar.visibility = android.view.View.GONE }
+    private fun answer(yes: Boolean) { if (chatId > 0) ChatEngine.answer(chatId, yes); confirmBar.visibility = android.view.View.GONE }
 
     private fun replyChanged(id: Long, text: String, extra: String? = null) {
         val i = messages.indexOfFirst { it.id == id }
@@ -369,7 +323,7 @@ class ChatActivity : AppCompatActivity() {
         if (follow) list.post { list.scrollBy(0, Int.MAX_VALUE / 4) }
     }
 
-    private fun stop() { call?.cancel(); hideConfirm() }
+    private fun stop() { if (chatId > 0) ChatEngine.stop(chatId) }
 
     private fun chooseBackend() {
         val all = config.backends()
@@ -397,20 +351,20 @@ class ChatActivity : AppCompatActivity() {
 
     private fun saveChoice() {
         val id = chatId; val b = backendId.orEmpty(); val m = model
-        if (id > 0) io.execute { store.setBackend(id, b, m) }
+        if (id > 0) io.execute { ChatEngine.setBackend(this, id, b, m) }
         updateHead()
     }
 
     private fun menu() {
         val items = mutableListOf<Kit.Sheet.Item>()
-        if (config.backends().isNotEmpty()) items += Kit.Sheet.Item(getString(R.string.ai_new_chat)) { stop(); fromList = true; newChat(backendId) }
+        if (config.backends().isNotEmpty()) items += Kit.Sheet.Item(getString(R.string.ai_new_chat)) { fromList = true; newChat(backendId) }
         if (chatId != 0L) {
-            items += Kit.Sheet.Item(getString(R.string.ai_all_chats)) { stop(); showList() }
+            items += Kit.Sheet.Item(getString(R.string.ai_all_chats)) { showList() }
             if (config.backends().size > 1) items += Kit.Sheet.Item(getString(R.string.ai_choose_backend)) { chooseBackend() }
             if (backend() != null) items += Kit.Sheet.Item(getString(R.string.ai_choose_model)) { chooseModel() }
             if (chatId > 0) items += Kit.Sheet.Item(getString(R.string.ai_delete_chat)) {
                 Kit.Sheet.menu(this, getString(R.string.ai_delete_chat_q), listOf(Kit.Sheet.Item(getString(R.string.ai_delete)) {
-                    stop(); val id = chatId; io.execute { store.delete(id); main.post { showList() } }
+                    val id = chatId; io.execute { ChatEngine.delete(this, id); main.post { showList() } }
                 }))
             }
         }
