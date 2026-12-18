@@ -167,13 +167,13 @@ public final class EtesianToolbar {
     }
 
     /**
-     * Whether the system toolbar is showing (Etesian mode with the bottom bar on). When it
-     * isn't, the app should draw its own bar.
+     * Whether the system toolbar is showing (Etesian's bottom bar on; unset on any other ROM).
+     * When it isn't, the app should draw its own bar.
      */
     public static boolean isAvailable(Context context) {
-        return Settings.Secure.getInt(context.getContentResolver(), "etesian_gestures", 0) == 1
-                && Settings.Secure.getInt(context.getContentResolver(), "etesian_bottom_bar", 1)
-                        == 1;
+        // A PC always has it: there it is the windows' title bars (the phone's bottom bar setting is off there).
+        return Settings.Secure.getInt(context.getContentResolver(), "etesian_bottom_bar", 0) == 1
+                || context.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PC);
     }
 
     /** The bottom bar, not the side strip (which stays SystemUI's, over every app). */
@@ -201,6 +201,10 @@ public final class EtesianToolbar {
     private Listener mListener;
     private boolean mRegistered;
     private EtesianToolbarView mView;
+    /** The title bar's toolbar, while the activity is a window on a desktop. */
+    private EtesianToolbarView mHeader;
+    /** The height of the window's title bar (its caption inset); 0 when it has none (full screen, the phone). */
+    private int mCaption;
     /** Set by {@link #setShown}: the page slides the bar itself (full screen viewers). */
     private Boolean mShown;
     /** Whether the navigation bar is showing (the page's own full screen hides it). */
@@ -284,6 +288,20 @@ public final class EtesianToolbar {
         return this;
     }
 
+    private View mHeaderView;
+
+    /**
+     * On a desktop, the app's own [view] in the window's title bar where the title is (a search field): it takes the
+     * room between the app chip and the actions, and its presses reach it, not the caption. Null puts the title back.
+     * On the phone (no title bar) it is not shown: the app keeps it in its own layout.
+     */
+    public EtesianToolbar setHeaderView(View view) {
+        mHeaderView = view;
+        mHeaderKey = 0;
+        if (mItems != null) send();
+        return this;
+    }
+
     /** Shows [items] on the toolbar; [listener] receives taps. */
     public EtesianToolbar setItems(List<Item> items, Listener listener) {
         mItems = new ArrayList<>(items);
@@ -327,8 +345,10 @@ public final class EtesianToolbar {
         if (mHidden || mItems == null || !inWindow()) {
             if (mView != null) decor.removeView(mView);
             mView = null;
+            removeHeader(decor);
             return;
         }
+        showHeader(decor);
         if (mView == null) {
             mView = new EtesianToolbarView(mActivity);
             // Over the decor's own navigation bar background, without a shadow.
@@ -360,12 +380,120 @@ public final class EtesianToolbar {
                     EtesianToolbarView.barHeightPx(mActivity), Gravity.BOTTOM));
             // The decor pads its children for the navigation bar in some apps (Calendar): the bar
             // then sat a bar's height above the bottom, over an empty strip (2026-11-04).
-            decor.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitBottom(decor));
+            decor.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                fitBottom(decor);
+                applyShown();
+            });
             mView.requestApplyInsets();
         }
         applyShown();
         mView.bind(theme(), mBack, Settings.Secure.getInt(mActivity.getContentResolver(),
                 "etesian_toolbar_back_side", 0) == 1, mItems, mListener, this::back);
+    }
+
+    /**
+     * On a desktop the toolbar is the window's title bar: the caption is made see-through and the items are drawn in
+     * it, between the system's app chip and its window buttons. Its height comes from the caption inset, so on the
+     * phone (no caption) it stays hidden and the bottom bar shows.
+     */
+    private void showHeader(FrameLayout decor) {
+        if (mHeader == null) {
+            mHeader = new EtesianToolbarView(mActivity);
+            mHeader.setOutlineProvider(null);
+            mHeader.setTranslationZ(10000f);
+            mHeader.setVisibility(View.GONE);
+            decor.addView(mHeader, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
+            // The caption inset is force-consumed by the window, so it never reaches the views' insets listeners:
+            // read it from the window on each layout (opened, resized, maximised).
+            decor.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateHeader(decor));
+        }
+        updateHeader(decor);
+    }
+
+    private void updateHeader(FrameLayout decor) {
+        if (mHeader == null) return;
+        final WindowInsets insets = decor.getRootWindowInsets();
+        if (insets == null) return;
+        final int caption = insets.getInsets(WindowInsets.Type.captionBar()).top;
+        if (caption != mCaption) {
+            mCaption = caption;
+            final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mHeader.getLayoutParams();
+            lp.height = Math.max(caption, 0);
+            mHeader.setLayoutParams(lp);
+            captionAppearance(caption > 0);
+            applyShown();
+        }
+        // Into the title bar itself: the decor pads its children for the caption, and a FrameLayout clips them to
+        // its padding.
+        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mHeader.getLayoutParams();
+        if (lp.topMargin != -decor.getPaddingTop()) {
+            lp.topMargin = -decor.getPaddingTop();
+            mHeader.setLayoutParams(lp);
+        }
+        if (decor.getPaddingTop() > 0 && decor.getClipToPadding()) decor.setClipToPadding(false);
+        bindHeader(insets, decor.getWidth());
+    }
+
+    private int mHeaderKey;
+
+    private void bindHeader(WindowInsets insets, int width) {
+        if (mHeader == null || mItems == null) return;
+        if (mCaption <= 0 || width <= 0) { mHeader.setVisibility(View.GONE); return; }
+        // What the system draws in the caption: its app chip at the left, the window buttons at the right.
+        int start = 0, end = 0;
+        for (android.graphics.Rect r : insets.getBoundingRects(WindowInsets.Type.captionBar())) {
+            if (r.centerX() < width / 2) start = Math.max(start, r.right);
+            else end = Math.max(end, width - r.left);
+        }
+        final boolean narrow = isNarrow(width);
+        if (narrow != mNarrow) { mNarrow = narrow; applyShown(); }
+        final int key = java.util.Objects.hash(System.identityHashCode(mItems), mBack, mCaption, start, end, width,
+                System.identityHashCode(mHeaderView));
+        if (key != mHeaderKey || mHeader.getVisibility() != View.VISIBLE) {
+            mHeaderKey = key;
+            // A narrow window takes the phone pattern: Back and the actions on the bottom bar, the title bar keeps
+            // the title and the window buttons (the web shell's XWindow, narrowAt 560).
+            mHeader.bindHeader(theme(), mBack && !narrow, narrow ? java.util.Collections.emptyList() : mItems,
+                    mListener, this::back, mCaption, start, end, title(), width, mHeaderView);
+            mHeader.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private boolean mNarrow;
+
+    private boolean isNarrow(int width) {
+        return width < 560 * mActivity.getResources().getDisplayMetrics().density;
+    }
+
+    /** The window's title: the page's own, else the app's name. */
+    private CharSequence title() {
+        CharSequence t = mActivity.getTitle();
+        if (t == null || t.length() == 0) t = mActivity.getApplicationInfo().loadLabel(mActivity.getPackageManager());
+        return t;
+    }
+
+    private void removeHeader(FrameLayout decor) {
+        if (mHeader == null) return;
+        decor.removeView(mHeader);
+        mHeader = null;
+        mNarrow = false;
+        if (mCaption > 0) captionAppearance(false);
+        mCaption = 0;
+    }
+
+    /** The caption shows the title bar's own background through it, its buttons in a colour that reads on it. */
+    private void captionAppearance(boolean ours) {
+        final android.view.WindowInsetsController c = mActivity.getWindow().getInsetsController();
+        if (c == null) return;
+        final int mask = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
+                | android.view.WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS;
+        int on = 0;
+        if (ours) {
+            on = android.view.WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND;
+            if (theme() == EtesianToolbarView.N9_LIGHT) on |= android.view.WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS;
+        }
+        c.setSystemBarsAppearance(on, mask);
     }
 
     /** Puts the bar on the window's bottom edge, under any padding the decor has. */
@@ -410,11 +538,32 @@ public final class EtesianToolbar {
 
     private boolean mSliding;
 
+    /**
+     * Whether the page is a setup-style one (the setup wizard's design, as Settings' Erase all data, the wizard's
+     * Internet page or the updater's restart screen use): it has its own Back at the top and its own buttons at the
+     * bottom, so the bar would only repeat them and take space (owner 2026-12-08; it also drew with a black Back cell
+     * there).
+     */
+    private static boolean hasOwnBack(View v) {
+        if (v.getVisibility() != View.VISIBLE) return false;
+        for (Class<?> k = v.getClass(); k != null && k != Object.class; k = k.getSuperclass()) {
+            if (k.getName().equals("com.google.android.setupcompat.PartnerCustomizationLayout")) return true;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            final android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (!(g.getChildAt(i) instanceof EtesianToolbarView) && hasOwnBack(g.getChildAt(i))) return true;
+            }
+        }
+        return false;
+    }
+
     /** Puts the bar where it belongs now (not while it slides). */
     private void applyShown() {
         if (mView == null || mSliding) return;
-        final boolean show = mView.getLayoutParams().height > 0
-                && (mShown != null ? mShown : mNavVisible);
+        final boolean show = mView.getLayoutParams().height > 0 && (mCaption <= 0 || mNarrow)
+                && (mShown != null ? mShown : mNavVisible)
+                && !hasOwnBack(mView.getRootView());
         mView.setTranslationY(show ? 0f : mView.getLayoutParams().height);
         mView.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
     }

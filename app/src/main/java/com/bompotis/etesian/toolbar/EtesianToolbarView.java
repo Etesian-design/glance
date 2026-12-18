@@ -69,7 +69,9 @@ final class EtesianToolbarView extends LinearLayout {
             0xFF2A86D8, Color.WHITE);
 
     private final Paint mFillPaint = new Paint();
-    private final int mButtonSize;
+    private int mButtonSize;
+    /** Drawn as a desktop window's title bar ([bindHeader]), not the phone's bottom bar. */
+    private boolean mHeaderMode;
     private Theme mTheme = N9_LIGHT;
 
     EtesianToolbarView(Context context) {
@@ -98,6 +100,15 @@ final class EtesianToolbarView extends LinearLayout {
         mTheme = theme;
         removeAllViews();
         invalidate();
+        // Bound while the window is mid-layout (a page opened over another app's bar), the new
+        // buttons' layout request was dropped: the bar stayed, empty (Gallery, 2026-11-19). Lay
+        // it out again once this pass is over, and say what it holds.
+        post(() -> {
+            requestLayout();
+            invalidate();
+            Log.i(TAG, "bound " + getChildCount() + " cells, " + getWidth() + "x" + getHeight()
+                    + (getChildCount() > 0 ? ", first " + getChildAt(0).getWidth() : ""));
+        });
         final View backButton = back ? backButton(onBack) : null;
         final List<View> all = new ArrayList<>();
         if (backButton != null && !backRight) all.add(backButton);
@@ -132,6 +143,121 @@ final class EtesianToolbarView extends LinearLayout {
             if (i > 0) addView(new View(getContext()), new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
             addView(all.get(i), new LayoutParams(cell, LayoutParams.MATCH_PARENT));
         }
+    }
+
+    /**
+     * The window's title bar on a desktop (etesian-design, The desktop: the app's toolbar is the title bar): Back at
+     * the left after the system's app chip, the actions at the right, then a divider before the system's minimise,
+     * maximise and close. [padStart]/[padEnd] keep clear of what the system draws there.
+     */
+    void bindHeader(Theme theme, boolean back, List<EtesianToolbar.Item> items, EtesianToolbar.Listener listener,
+            Runnable onBack, int heightPx, int padStart, int padEnd, CharSequence title, int width) {
+        bindHeader(theme, back, items, listener, onBack, heightPx, padStart, padEnd, title, width, null);
+    }
+
+    /** As above, with the app's own [custom] view (a search field) in the title's place; its presses reach it. */
+    void bindHeader(Theme theme, boolean back, List<EtesianToolbar.Item> items, EtesianToolbar.Listener listener,
+            Runnable onBack, int heightPx, int padStart, int padEnd, CharSequence title, int width, View custom) {
+        mTheme = theme;
+        mHeaderMode = true;
+        mButtonSize = Math.max(dp(20), heightPx - dp(8));
+        removeAllViews();
+        setPadding(padStart, 0, padEnd, 0);
+        if (back) {
+            final View b = backButton(onBack);
+            b.setTag(TAG_HIT);
+            addView(b, new LayoutParams(heightPx + dp(4), LayoutParams.MATCH_PARENT));
+        }
+        if (custom != null) {
+            if (custom.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) custom.getParent()).removeView(custom);
+            custom.setTag(TAG_HIT);
+            final LayoutParams lp = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f);
+            lp.topMargin = dp(4);
+            lp.bottomMargin = dp(4);
+            addView(custom, lp);
+        }
+        // The title, in the bar's light type; it gives way to the actions when the window is narrow.
+        final TextView name = new TextView(getContext());
+        name.setText(title);
+        name.setTextColor(theme.icon);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        name.setPadding(dp(8), 0, dp(8), 0);
+        if (custom == null) addView(name, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
+        // As many actions as fit after the title, from the first; the rest go into ⋯ (as the web shell's XWindow).
+        final int cellW = heightPx + dp(8);
+        final int room = width - padStart - padEnd - (back ? heightPx + dp(4) : 0) - dp(140) - dp(9);
+        int fit = Math.max(0, room / cellW);
+        if (fit < items.size()) fit = Math.max(0, fit - 1);
+        for (int i = 0; i < Math.min(fit, items.size()); i++) {
+            final View c = cell(items.get(i), listener);
+            c.setTag(TAG_HIT);
+            addView(c, new LayoutParams(cellW, LayoutParams.MATCH_PARENT));
+        }
+        if (fit < items.size()) {
+            final List<EtesianToolbar.Item> rest = new ArrayList<>(items.subList(fit, items.size()));
+            final TextView more = new TextView(getContext());
+            more.setText("\u22EF");
+            more.setTextColor(theme.icon);
+            more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            more.setGravity(Gravity.CENTER);
+            more.setContentDescription("More");
+            more.setTag(TAG_HIT);
+            more.setOnClickListener(v -> showMore(v, rest, listener));
+            addView(more, new LayoutParams(cellW, LayoutParams.MATCH_PARENT));
+        }
+        if (!items.isEmpty()) {
+            final View divider = new View(getContext());
+            divider.setBackgroundColor(theme.stroke);
+            final LayoutParams lp = new LayoutParams(Math.max(1, dp(1)), heightPx / 2);
+            lp.leftMargin = dp(8);
+            addView(divider, lp);
+        }
+        invalidate();
+        post(this::requestLayout);
+    }
+
+    /** The actions that did not fit in the title bar, as a menu under ⋯. */
+    private void showMore(View anchor, List<EtesianToolbar.Item> rest, EtesianToolbar.Listener listener) {
+        final android.widget.PopupMenu menu = new android.widget.PopupMenu(getContext(), anchor);
+        for (int i = 0; i < rest.size(); i++) {
+            final EtesianToolbar.Item it = rest.get(i);
+            menu.getMenu().add(0, i, i, it.mLabel).setEnabled(it.mEnabled);
+        }
+        menu.setOnMenuItemClickListener(mi -> {
+            if (listener != null) listener.onItemSelected(rest.get(mi.getItemId()).mId);
+            return true;
+        });
+        menu.show();
+    }
+
+    private static final Object TAG_HIT = new Object();
+    private final List<Rect> mHits = new ArrayList<>();
+
+    /**
+     * In a title bar the system's caption is over the app and takes every press (drag, double click to maximise)
+     * except in the areas the app excludes: the buttons. The title stays the window's handle.
+     */
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (!mHeaderMode) return;
+        mHits.clear();
+        for (int i = 0; i < getChildCount(); i++) {
+            final View c = getChildAt(i);
+            if (c.getTag() == TAG_HIT) mHits.add(new Rect(c.getLeft(), c.getTop(), c.getRight(), c.getBottom()));
+        }
+        setSystemGestureExclusionRects(mHits);
+    }
+
+    /** An inactive window's title bar fades to half (21-desktop.md). */
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!mHeaderMode) return;
+        for (int i = 0; i < getChildCount(); i++) getChildAt(i).setAlpha(focused ? 1f : 0.5f);
     }
 
     /** Back: the N9's rounded button. */
@@ -174,7 +300,8 @@ final class EtesianToolbarView extends LinearLayout {
                     new SquircleDrawable(new int[] {mTheme.selected, mTheme.selected}, 0, 0, mButtonSize));
             target.setBackground(press);
         }
-        target.addView(icon, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
+        final int iconPx = mHeaderMode ? Math.round(mButtonSize * 0.62f) : dp(30);
+        target.addView(icon, new FrameLayout.LayoutParams(iconPx, iconPx, Gravity.CENTER));
         if (!TextUtils.isEmpty(item.mBadge)) {
             final TextView b = new TextView(getContext());
             b.setText(item.mBadge);
@@ -247,6 +374,13 @@ final class EtesianToolbarView extends LinearLayout {
                 Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, getWidth(), getHeight(), mFillPaint);
         mFillPaint.setShader(null);
+        if (mHeaderMode) {
+            // A title bar's edge is at its foot, against the page.
+            mFillPaint.setColor(mTheme.edge);
+            canvas.drawRect(0, getHeight() - line, getWidth(), getHeight(), mFillPaint);
+            super.onDraw(canvas);
+            return;
+        }
         mFillPaint.setColor(mTheme.edge);
         canvas.drawRect(0, 0, getWidth(), line, mFillPaint);
         mFillPaint.setColor(mTheme.highlight);
