@@ -6,6 +6,12 @@
         android:name="com.bompotis.etesian.glance.permission.READ"
         android:protectionLevel="signature" />
 
+    <!-- Messaging shows the AI chats beside the texts and runs them through Glance (docs/ai-chats-contract.md): the ROM's own
+         apps only (Messaging is not platform-signed: preinstalled, as the Companion bridge). -->
+    <permission
+        android:name="com.bompotis.etesian.glance.permission.AI_CHATS"
+        android:protectionLevel="signature|preinstalled" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -37,6 +43,10 @@
         </intent>
         <package android:name="com.bompotis.etesian.feeds" />
         <provider android:authorities="com.bompotis.etesian.settings.ai" />
+        <!-- Messaging's AI chat screen: where Ask and the chats found by search open when the ROM has it -->
+        <intent>
+            <action android:name="com.bompotis.etesian.messaging.AI_CHAT" />
+        </intent>
     </queries>
 
     <application
@@ -100,6 +110,12 @@
             android:permission="com.bompotis.etesian.glance.permission.READ"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <provider
+            android:name=".ai.ChatsProvider"
+            android:authorities="com.bompotis.etesian.glance.ai.chats"
+            android:exported="true"
+            android:permission="com.bompotis.etesian.glance.permission.AI_CHATS" />
 
         <provider
             android:name=".GlanceProvider"
