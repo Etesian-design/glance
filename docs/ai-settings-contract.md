@@ -28,6 +28,7 @@ One row per backend, in the order they should be listed.
 | `model` | text | The model id sent in requests |
 | `system_prompt` | text | Optional, may be empty |
 | `is_default` | integer | 1 for the default backend (at most one row), else 0 |
+| `use_tools` | integer | Optional. 1 (or no column): the model is offered tools; 0: never |
 
 Never put API keys in this cursor.
 
@@ -45,6 +46,24 @@ One row.
 Returns a Bundle with the string `key` (empty or missing when the backend has no key). Keys are handed over only through
 this call, one backend at a time, never in a cursor. Etesian Settings should keep them encrypted (Android Keystore) and
 must never log them. Glance does not cache a key it reads this way, and never passes it on.
+
+## `content://com.bompotis.etesian.settings.ai/mcp`
+
+One row per remote MCP server (Streamable HTTP) whose tools the models may call. Optional: no such path means none.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | text | Stable and unique |
+| `label` | text | The name shown. Its tools reach the model as `<label in lower-case letters, digits and _>__<tool>` |
+| `url` | text | The server's MCP endpoint, e.g. `https://example.org/mcp` |
+| `enabled` | integer 0/1 | 0: kept but not offered |
+
+Never put tokens in this cursor.
+
+## `call("mcp_token", <MCP server id>)`
+
+Returns a Bundle with the string `token`, sent as `Authorization: Bearer <token>`; empty or missing for a server
+without one. The same rules as `api_key` apply.
 
 ## Changes
 

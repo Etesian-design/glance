@@ -14,6 +14,8 @@ class AiConfigTest {
         override fun key(id: String) = "key-$id"
         override fun askAsYouType() = false
         override fun chatsInSearch() = true
+        override fun mcpServers() = listOf(McpServer("m1", "Home", "http://h/mcp"), McpServer("m2", "Off", "http://o/mcp", enabled = false))
+        override fun mcpToken(id: String) = "tok-$id"
     }
     private val etesian = Fake(true, listOf(Backend("e", Providers.OLLAMA, "Home", "http://h:11434", "llama")))
     private val own = Fake(false, emptyList())
@@ -44,5 +46,22 @@ class AiConfigTest {
         assertFalse(json.contains("sk-secret"))
         assertEquals(listOf(l[0].copy(key = "")), GlanceAiConfig.fromJson(json))
         assertEquals(emptyList<Backend>(), GlanceAiConfig.fromJson("not json"))
+    }
+
+    @Test fun mcpReadyIsEnabledWithTokens() {
+        val ready = own.mcpReady()
+        assertEquals(listOf("m1"), ready.map { it.id })
+        assertEquals("tok-m1", ready.single().token)
+        assertFalse(ready.single().toString().contains("tok-"))
+    }
+
+    @Test fun backendsAndServersRoundTrip() {
+        val b = Backend("a", Providers.OLLAMA, "Home", "http://h:11434", "llama", "Be brief", tools = false)
+        assertEquals(listOf(b), GlanceAiConfig.fromJson(GlanceAiConfig.toJson(listOf(b))))
+        // Older saved backends had no "tools": they get tools.
+        assertTrue(GlanceAiConfig.fromJson("""[{"id":"x","provider":"openai"}]""").single().tools)
+        val m = McpServer("m", "Files", "https://f/mcp", enabled = false)
+        assertEquals(listOf(m), GlanceAiConfig.mcpFromJson(GlanceAiConfig.mcpToJson(listOf(m.copy(token = "secret")))))
+        assertFalse(GlanceAiConfig.mcpToJson(listOf(m.copy(token = "secret"))).contains("secret"))
     }
 }
