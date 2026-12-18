@@ -17,11 +17,31 @@ Type a few letters and Glance looks everywhere at once, best matches first:
 | Settings | the Settings pages people look for (Wi-Fi, Battery, Developer options…) | — |
 | Files | by name | all files access |
 | News | today's stories and the Feeds app's posts | — |
+| Chats | earlier chats with an AI model, by what was said | Settings → AI |
+| Ask | the query asked of the default AI backend | a backend in Settings → AI |
 | Web | the query in the chosen search engine (DuckDuckGo by default); suggestions are opt-in | — |
 
 Matching is Sesame's: the start of the name, the start of any word, initials (`gm` → Google Maps), or several
 words each starting a word (`ma ka` → Maria Karra); letters in order only as a last resort. Enter opens the first
 result. Nothing typed leaves the phone unless web suggestions are switched on.
+
+## Ask an AI model
+
+Off until you add a backend in Settings → AI. Until then Glance sends nothing. Once you add one:
+
+- **Ask**: the search results include *Ask <backend>*. It starts a chat with what you typed. Chats open where you
+  left them, so you can carry on any of them.
+- **Ask as you type** (off by default): a short answer appears in the Ask row while you type a question (three words,
+  or ending in "?"). Tapping the row keeps that exchange as a chat.
+- **Chats in search**: your earlier chats show up in search, with the matching part of each. Chats are kept only on
+  the phone.
+
+Backends: OpenAI, Anthropic (Claude), Nous Portal (Hermes models), OpenRouter, Ollama, Open WebUI (with its
+workspace models, tools and knowledge), and any OpenAI-compatible server (llama.cpp server, vLLM, LM Studio…). You
+can set up several and pick one as the default. Each chat can use a different backend and model. API keys are kept
+encrypted with a key held in the Android Keystore.
+
+On Etesian, these settings can come from Etesian Settings instead ([docs/ai-settings-contract.md](docs/ai-settings-contract.md)).
 
 ## News
 

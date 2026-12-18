@@ -14,6 +14,13 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.bompotis.etesian.glance.ai.Ai
+import com.bompotis.etesian.glance.ai.Auth
+import com.bompotis.etesian.glance.ai.Backend
+import com.bompotis.etesian.glance.ai.ChatActivity
+import com.bompotis.etesian.glance.ai.Client
+import com.bompotis.etesian.glance.ai.GlanceAiConfig
+import com.bompotis.etesian.glance.ai.Providers
 import com.bompotis.etesian.glance.cards.CardKind
 import com.bompotis.etesian.glance.cards.CardsStore
 import com.bompotis.etesian.glance.cards.Follow
@@ -39,7 +46,8 @@ import java.util.concurrent.Executors
  * Glance's settings (audit and redesign, owner 2026-12-03): Etesian pages, not Android preference screens, grouped:
  *
  *  Glance ─ On the News screen: Cards › (Teams, Stocks and indices, Exchange rates), News sources ›, Reading ›
- *         └ Search: What search looks through ›, Search engine, Web suggestions, Clear notification history
+ *         ├ Search: What search looks through ›, Search engine, Web suggestions, Clear notification history
+ *         └ AI: Assistants › (backends ›, ask as you type, chats in search, chats)
  *
  * Every news source has the same place and the same kind of page (Google News, Yahoo News, Etesian Feeds, Web feeds),
  * none on the front page. Pages slide in from the right; Back on the bottom bar goes back a page. The launcher opens a
@@ -74,7 +82,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putStringArrayList("stack", stack) }
 
     // As it is now: the user may come back from a system page (a permission), or from the Feeds app.
-    override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app")) reload() }
+    override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app", "ai")) reload() }
 
     override fun onPause() {
         super.onPause()
@@ -150,7 +158,9 @@ class SettingsActivity : AppCompatActivity() {
         "web_feeds" -> webFeeds()
         "keywords" -> keywords()
         "reading" -> reading()
-        else -> mainPage()
+        "ai" -> ai()
+        "ai_add" -> aiAdd()
+        else -> if (id.startsWith("ai_backend:")) aiBackend(id.removePrefix("ai_backend:")) else mainPage()
     }
 
     // ── Glance ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -181,6 +191,10 @@ class SettingsActivity : AppCompatActivity() {
                 NotificationHistory.clear(c); toast(s(R.string.cleared))
             }))
         })
+
+        addView(Kit.header(c, s(R.string.ai)))
+        val backends = Ai.config(c).backends()
+        addView(Kit.row(c, s(R.string.ai_assistants), if (backends.isEmpty()) s(R.string.ai_off_summary) else backends.joinToString(", ") { it.label }) { open("ai") })
     }
 
     private fun sourcesOn(): List<String> {
@@ -216,6 +230,109 @@ class SettingsActivity : AppCompatActivity() {
             s(if (ShortcutsSource.available(c)) R.string.shortcuts_on else R.string.shortcuts_off), chevron = false) {}.apply { isClickable = false })
         addView(Kit.header(c, s(R.string.news)))
         addView(Kit.switch(c, s(R.string.source_news), s(R.string.source_news_summary), Prefs.source(c, Kind.NEWS)) { Prefs.setSource(c, Kind.NEWS, it) })
+    }
+
+    // ── AI ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+    // Glance's own AI settings, or Etesian Settings' shown read-only (ai/AiConfig.kt, docs/ai-settings-contract.md).
+
+    private fun ai() = scroll(s(R.string.ai)) {
+        val c = this@SettingsActivity
+        val config = Ai.config(c)
+        val own = config as? GlanceAiConfig
+        addView(Kit.note(c, s(if (own == null) R.string.ai_managed else R.string.ai_note)))
+        addView(Kit.header(c, s(R.string.ai_backends)))
+        val all = config.backends()
+        if (all.isEmpty()) addView(Kit.note(c, s(R.string.ai_no_backends)))
+        val def = config.default()?.id
+        all.forEach { b ->
+            val sum = listOfNotNull(Providers.of(b.provider).name, b.model.ifEmpty { null }, s(R.string.ai_default).takeIf { b.id == def }).joinToString(" · ")
+            addView(Kit.row(c, b.label, sum) { open("ai_backend:${b.id}") })
+        }
+        if (own != null) addView(Kit.row(c, s(R.string.ai_add), s(R.string.ai_add_summary)) { open("ai_add") })
+        addView(Kit.header(c, s(R.string.search)))
+        addView(Kit.switch(c, s(R.string.ai_ask_as_you_type), s(R.string.ai_ask_as_you_type_summary), config.askAsYouType(), enabled = own != null) {
+            own?.setAskAsYouType(it) })
+        addView(Kit.switch(c, s(R.string.ai_chats_in_search), s(R.string.ai_chats_in_search_summary), config.chatsInSearch(), enabled = own != null) {
+            own?.setChatsInSearch(it) })
+        addView(Kit.header(c, s(R.string.ai_chats)))
+        addView(Kit.row(c, s(R.string.ai_chats), s(R.string.ai_chats_summary)) { startActivity(ChatActivity.list(c)) })
+    }
+
+    /** Every preset: picking one sets up a backend with its defaults and opens it. */
+    private fun aiAdd() = scroll(s(R.string.ai_add)) {
+        val c = this@SettingsActivity
+        val own = Ai.config(c) as? GlanceAiConfig ?: return@scroll
+        Providers.all.forEach { p ->
+            addView(Kit.row(c, p.name, p.notes) {
+                val b = Backend(Ai.newId(), p.id, p.name, p.defaultUrl, "")
+                own.save(b)
+                if (own.backends().size == 1) own.setDefault(b.id)
+                stack.removeAt(stack.size - 1); open("ai_backend:${b.id}")
+            })
+        }
+    }
+
+    private fun aiBackend(id: String) = scroll(Ai.config(this).backend(id)?.label ?: s(R.string.ai)) {
+        val c = this@SettingsActivity
+        val config = Ai.config(c)
+        val own = config as? GlanceAiConfig
+        val b = config.backend(id) ?: return@scroll
+        val p = b.preset
+        fun edit(f: (Backend) -> Backend) { own?.backend(id)?.let { own.save(f(it)) } }
+        addView(Kit.note(c, p.name + (if (p.notes.isEmpty()) "" else " · " + p.notes)))
+        fun field(label: Int, value: String, set: (String) -> Unit) {
+            addView(Kit.header(c, s(label)))
+            addView(Kit.boxed(c, Kit.field(c, s(label), value) { set(it) }.apply { isEnabled = own != null }))
+        }
+        field(R.string.ai_label, b.label) { v -> if (v.isNotEmpty()) edit { it.copy(label = v) } }
+        field(R.string.ai_url, b.baseUrl) { v -> edit { it.copy(baseUrl = v) } }
+        if (p.auth != Auth.NONE && own != null) {
+            addView(Kit.header(c, s(R.string.ai_key)))
+            addView(Kit.boxed(c, Kit.field(c, s(R.string.ai_key)) { v -> if (v.isNotEmpty()) own.save(own.backend(id)!!, v) }.apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }))
+            if (own.key(id).isNotEmpty()) addView(Kit.note(c, s(R.string.ai_key_kept)))
+        }
+        val modelField = Kit.field(c, s(R.string.ai_model), b.model) { v -> edit { it.copy(model = v) } }.apply { isEnabled = own != null }
+        addView(Kit.header(c, s(R.string.ai_model)))
+        addView(Kit.boxed(c, modelField))
+        addView(Kit.row(c, s(R.string.ai_load_models), null, chevron = false) {
+            toast(s(R.string.ai_loading_models))
+            val withKey = config.withKey(config.backend(id) ?: return@row)
+            io.execute {
+                val r = runCatching { Client.models(withKey) }
+                main.post {
+                    r.onFailure { toast(it.message.orEmpty()) }.onSuccess { ms ->
+                        if (ms.isEmpty()) { toast(s(R.string.ai_no_models)); return@onSuccess }
+                        Kit.Sheet.choose(c, s(R.string.ai_model), ms.map { it.name }, ms.indexOfFirst { it.id == modelField.text.toString() },
+                            ms.map { if (it.name == it.id) null else it.id }) { i -> if (own != null) { edit { it.copy(model = ms[i].id) }; reload() } }
+                    }
+                }
+            }
+        })
+        val sys = Kit.field(c, s(R.string.ai_system_prompt), b.systemPrompt) { v -> edit { it.copy(systemPrompt = v) } }.apply {
+            isSingleLine = false; maxLines = 6; height = ViewGroup.LayoutParams.WRAP_CONTENT
+            setPadding(paddingLeft, (12 * resources.displayMetrics.density).toInt(), paddingRight, (12 * resources.displayMetrics.density).toInt())
+            isEnabled = own != null
+        }
+        addView(Kit.header(c, s(R.string.ai_system_prompt)))
+        addView(Kit.boxed(c, sys))
+        addView(Kit.button(c, s(R.string.ai_test)) {
+            toast(s(R.string.ai_testing))
+            val withKey = config.withKey(config.backend(id) ?: return@button)
+            io.execute {
+                val r = runCatching { Client.test(withKey) }
+                main.post { toast(r.fold({ s(R.string.ai_test_ok, it) }, { it.message.orEmpty() })) }
+            }
+        })
+        if (own == null) return@scroll
+        if (config.default()?.id == id) addView(Kit.row(c, s(R.string.ai_is_default), null, chevron = false) {}.apply { isClickable = false })
+        else addView(Kit.row(c, s(R.string.ai_make_default), null, chevron = false) { own.setDefault(id); reload() })
+        addView(Kit.row(c, s(R.string.ai_remove), null, chevron = false) {
+            Kit.Sheet.menu(c, s(R.string.ai_remove_q), listOf(Kit.Sheet.Item(s(R.string.ai_delete)) {
+                own.remove(id); stack.removeAt(stack.size - 1); show(forward = false)
+            }))
+        })
     }
 
     // ── Cards ───────────────────────────────────────────────────────────────────────────────────────────────────────
