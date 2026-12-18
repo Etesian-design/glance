@@ -41,7 +41,7 @@ class ReaderActivity : Activity() {
         const val LOG = "GlanceReader"
         private const val EXTRA_LINK = "link"
         /** Give up waiting for the page after this long: show what there is. */
-        private const val TIMEOUT_MS = 25_000L
+        const val TIMEOUT_MS = 25_000L
         /** Shorter than this (characters) is not an article: a cookie wall, an index page, a video. */
         const val MIN_ARTICLE = 600
 
@@ -49,51 +49,94 @@ class ReaderActivity : Activity() {
             Intent(ctx, ReaderActivity::class.java).putExtra(EXTRA_LINK, link).setData(Uri.parse(link))
     }
 
-    private lateinit var link: String
+    private lateinit var view: ReaderView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val link = intent.getStringExtra(EXTRA_LINK) ?: intent.dataString ?: run { finish(); return }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Ui.color(this@ReaderActivity, Ui.BACKGROUND))
+        }
+        view = ReaderView(this, link)
+        root.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // The bottom bar, as everywhere in Etesian: Back, then the original in the browser, Share, the menu.
+        Ui.toolbar(this, root, back = true, actions = listOf(
+            Ui.Action("browser", R.drawable.tb_browser, getString(R.string.open_in_browser)),
+            Ui.Action("share", R.drawable.tb_share, getString(R.string.share)),
+            Ui.Action("menu", R.drawable.tb_menu, getString(R.string.menu)))) { id ->
+            when (id) { "browser" -> view.openInBrowser(); "share" -> view.share(); "menu" -> view.menu() }
+        }
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val b = insets.getInsets(WindowInsets.Type.systemBars())
+            // The system's bar is drawn over the navigation inset: keep the page clear of it.
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+        setContentView(root)
+    }
+
+    @Deprecated("Back goes back in the page when it is shown as it is")
+    override fun onBackPressed() {
+        if (!view.back()) @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        if (::view.isInitialized) view.destroy()
+        super.onDestroy()
+    }
+
+    /** What Readability found. */
+    data class Article(val title: String, val byline: String, val site: String, val content: String, val length: Int,
+                       val image: String, val published: String, val lang: String, val dir: String)
+}
+
+/**
+ * The reader itself, as a view: in its own window on the phone ([ReaderActivity]), and as a pane beside the news on a
+ * desktop. The link is loaded out of sight first: Google News' links only reach the publisher by a script on Google's
+ * page, and many sites build the article with scripts. Once on the publisher's page, Readability takes the article
+ * out and it is shown in a second view where scripts are off. A page that isn't an article is shown as it is.
+ */
+@SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
+class ReaderView(private val activity: Activity, val link: String) : LinearLayout(activity) {
     /** Where the page ended up (the publisher's), for the browser and sharing. */
-    private var landed = ""
-    private var article: Article? = null
-    private lateinit var loader: WebView
-    private lateinit var reader: WebView
-    private lateinit var progress: ProgressBar
-    private lateinit var status: TextView
-    private lateinit var site: TextView
+    private var landed = link
+    private var article: ReaderActivity.Article? = null
+    private val loader: WebView
+    private val reader: WebView
+    private val progress: ProgressBar
+    private val status: TextView
+    private val site: TextView
     private val main = Handler(Looper.getMainLooper())
     private var done = false
     /** Google's cookie choice is on screen (once per phone, in the UK and EU): the user answers it. */
     private var consenting = false
     private val extractRetry = Runnable { extract() }
     private val timeout: Runnable = Runnable {
-        when { done -> {}; consenting -> main.postDelayed(timeout, TIMEOUT_MS); else -> showPage() }
+        when { done -> {}; consenting -> main.postDelayed(timeout, ReaderActivity.TIMEOUT_MS); else -> showPage() }
     }
+    private val ctx: Context get() = activity
 
-    @SuppressLint("SetJavaScriptEnabled")
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        link = intent.getStringExtra(EXTRA_LINK) ?: intent.dataString ?: run { finish(); return }
-        landed = link
+    init {
+        orientation = VERTICAL
+        setBackgroundColor(Ui.color(ctx, Ui.BACKGROUND))
         val d = resources.displayMetrics.density
         fun px(v: Int) = (v * d).toInt()
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ui.color(this@ReaderActivity, Ui.BACKGROUND))
-        }
-        // Just where the article is from, on top; the actions are on the bottom bar.
-        site = TextView(this).apply {
-            textSize = 14f; setTextColor(Ui.color(this@ReaderActivity, Ui.SECONDARY)); maxLines = 1
+        // Just where the article is from, on top; the actions are on the bottom bar (or the pane's header).
+        site = TextView(ctx).apply {
+            textSize = 14f; setTextColor(Ui.color(ctx, Ui.SECONDARY)); maxLines = 1
             ellipsize = TextUtils.TruncateAt.END; text = host(link)
             setPadding(px(20), px(10), px(20), px(10))
         }
-        root.addView(site)
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(4)))
+        addView(site)
+        progress = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true }
+        addView(progress, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(4)))
 
-        val stack = FrameLayout(this)
-        root.addView(stack, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val stack = FrameLayout(ctx)
+        addView(stack, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         CookieManager.getInstance().setAcceptCookie(true)
 
-        loader = WebView(this).apply {
+        loader = WebView(ctx).apply {
             visibility = View.INVISIBLE
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -118,8 +161,8 @@ class ReaderActivity : Activity() {
                     if (h == "news.google.com") return
                     // Past Google's consent page (the user chose): back to getting the article.
                     if (consenting) {
-                        consenting = false; v.visibility = View.INVISIBLE; this@ReaderActivity.progress.visibility = View.VISIBLE
-                        main.removeCallbacks(timeout); main.postDelayed(timeout, TIMEOUT_MS)
+                        consenting = false; v.visibility = View.INVISIBLE; this@ReaderView.progress.visibility = View.VISIBLE
+                        main.removeCallbacks(timeout); main.postDelayed(timeout, ReaderActivity.TIMEOUT_MS)
                     }
                     // Sites that fill the article in by script: try now, and once more a moment later.
                     main.removeCallbacks(extractRetry)
@@ -129,85 +172,71 @@ class ReaderActivity : Activity() {
         }
         stack.addView(loader, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        reader = WebView(this).apply {
+        reader = WebView(ctx).apply {
             visibility = View.INVISIBLE
             settings.javaScriptEnabled = false
             settings.domStorageEnabled = false
             settings.allowFileAccess = false
-            setBackgroundColor(Ui.color(this@ReaderActivity, Ui.BACKGROUND))
+            setBackgroundColor(Ui.color(ctx, Ui.BACKGROUND))
             // Links in the article open in the browser.
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
-                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, r.url)) }
+                    runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, r.url)) }
                     return true
                 }
             }
         }
         stack.addView(reader, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        status = TextView(this).apply {
-            textSize = 15f; setTextColor(Ui.color(this@ReaderActivity, Ui.SECONDARY)); gravity = Gravity.CENTER
-            setPadding(px(24), px(24), px(24), px(24)); text = getString(R.string.reader_loading)
+        status = TextView(ctx).apply {
+            textSize = 15f; setTextColor(Ui.color(ctx, Ui.SECONDARY)); gravity = Gravity.CENTER
+            setPadding(px(24), px(24), px(24), px(24)); text = ctx.getString(R.string.reader_loading)
         }
         stack.addView(status, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
-        // The bottom bar, as everywhere in Etesian: Back, then the original in the browser, Share, the menu.
-        Ui.toolbar(this, root, back = true, actions = listOf(
-            Ui.Action("browser", R.drawable.tb_browser, getString(R.string.open_in_browser)),
-            Ui.Action("share", R.drawable.tb_share, getString(R.string.share)),
-            Ui.Action("menu", R.drawable.tb_menu, getString(R.string.menu)))) { id ->
-            when (id) { "browser" -> openInBrowser(); "share" -> share(); "menu" -> menu() }
-        }
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val b = insets.getInsets(WindowInsets.Type.systemBars())
-            // The system's bar is drawn over the navigation inset: keep the page clear of it.
-            v.setPadding(b.left, b.top, b.right, b.bottom)
-            insets
-        }
-        setContentView(root)
         reader.contentDescription = "reader:loading"
         // Kept for offline reading: shown at once, no network needed.
-        com.bompotis.etesian.glance.news.Offline.load(this, link)?.let { (where, a) ->
+        val offline = com.bompotis.etesian.glance.news.Offline.load(ctx, link)
+        if (offline != null) {
+            val (where, a) = offline
             landed = where; site.text = host(where); article = a; done = true
-            render(); reader.contentDescription = "reader:offline:${a.length}"; return
+            render(); reader.contentDescription = "reader:offline:${a.length}"
+        } else {
+            loader.loadUrl(link)
+            main.postDelayed(timeout, ReaderActivity.TIMEOUT_MS)
         }
-        loader.loadUrl(link)
-        main.postDelayed(timeout, TIMEOUT_MS)
     }
 
     private fun host(url: String) = runCatching { Uri.parse(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
 
-    private val script by lazy { assets.open("readability/Readability.js").reader().use { it.readText() } }
+    private val script by lazy { ctx.assets.open("readability/Readability.js").reader().use { it.readText() } }
 
     /** Readability over the page as it is now; the article shown if there is one. */
-    private fun extract() { extractNow() }
-
-    private fun extractNow(): Boolean {
-        if (done) return true
+    private fun extract() {
+        if (done) return
         loader.evaluateJavascript(script + "\n" + Reader.EXTRACT) { raw ->
             if (done) return@evaluateJavascript
             val a = Reader.parse(raw) ?: return@evaluateJavascript
-            if (a.length < MIN_ARTICLE) return@evaluateJavascript
+            if (a.length < ReaderActivity.MIN_ARTICLE) return@evaluateJavascript
             article = a
             done = true
             render()
             // The page's own scripts stop here.
             loader.stopLoading(); loader.loadUrl("about:blank")
         }
-        return false
     }
 
     private fun render() {
         val a = article ?: return
-        reader.loadDataWithBaseURL(landed, Reader.page(a, Prefs.readerSize(this), colors(), site = a.site.ifEmpty { host(landed) },
-            original = original(), originalLabel = getString(R.string.read_on, host(original()))),
+        reader.loadDataWithBaseURL(landed, Reader.page(a, Prefs.readerSize(ctx), colors(), site = a.site.ifEmpty { host(landed) },
+            original = original(), originalLabel = ctx.getString(R.string.read_on, host(original()))),
             "text/html", "utf-8", null)
         reader.visibility = View.VISIBLE
         loader.visibility = View.INVISIBLE
         status.visibility = View.GONE
         progress.visibility = View.GONE
         reader.contentDescription = "reader:article:${a.length}"
-        android.util.Log.i(LOG, "article:${a.length}")
+        android.util.Log.i(ReaderActivity.LOG, "article:${a.length}")
     }
 
     private fun askConsent() {
@@ -216,7 +245,7 @@ class ReaderActivity : Activity() {
         progress.visibility = View.GONE
         status.visibility = View.GONE
         reader.contentDescription = "reader:consent"
-        android.util.Log.i(LOG, "consent")
+        android.util.Log.i(ReaderActivity.LOG, "consent")
     }
 
     /** Not an article (or too slow): the page itself, with a word that this is it as it is. */
@@ -227,54 +256,50 @@ class ReaderActivity : Activity() {
         progress.visibility = View.GONE
         status.visibility = View.GONE
         reader.contentDescription = "reader:page"
-        android.util.Log.i(LOG, "page")
-        android.widget.Toast.makeText(this, R.string.reader_unavailable, android.widget.Toast.LENGTH_LONG).show()
+        android.util.Log.i(ReaderActivity.LOG, "page")
+        android.widget.Toast.makeText(ctx, R.string.reader_unavailable, android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun colors() = Reader.Colors(
-        css(Ui.color(this, Ui.BACKGROUND)), css(Ui.color(this, Ui.PRIMARY)), css(Ui.color(this, Ui.SECONDARY)),
-        css(Ui.color(this, Ui.ACCENT)), css(Ui.color(this, R.color.divider)))
+        css(Ui.color(ctx, Ui.BACKGROUND)), css(Ui.color(ctx, Ui.PRIMARY)), css(Ui.color(ctx, Ui.SECONDARY)),
+        css(Ui.color(ctx, Ui.ACCENT)), css(Ui.color(ctx, R.color.divider)))
 
     private fun css(c: Int) = String.format("#%06X", c and 0xFFFFFF)
 
-    private fun menu() {
-        com.bompotis.etesian.toolbar.EtesianMenu.show(this, R.menu.reader, null) { mi ->
-            val size = Prefs.readerSize(this)
+    /** Larger or smaller type. */
+    fun menu() {
+        com.bompotis.etesian.toolbar.EtesianMenu.show(activity, R.menu.reader, null) { mi ->
+            val size = Prefs.readerSize(ctx)
             when (mi.itemId) {
-                R.id.larger -> { Prefs.setReaderSize(this, size + 2); render() }
-                R.id.smaller -> { Prefs.setReaderSize(this, size - 2); render() }
+                R.id.larger -> { Prefs.setReaderSize(ctx, size + 2); render() }
+                R.id.smaller -> { Prefs.setReaderSize(ctx, size - 2); render() }
             }
             true
         }
     }
 
-    private fun share() {
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+    fun share() {
+        activity.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, listOfNotNull(article?.title, original()).joinToString("\n")), null))
     }
 
     /** The publisher's link once known (not Google's), else the one we were given. */
     private fun original() = landed.takeIf { it.startsWith("http") && host(it) != "news.google.com" } ?: link
 
-    private fun openInBrowser() {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(original())).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    fun openInBrowser() {
+        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(original())).addCategory(Intent.CATEGORY_BROWSABLE)) }
     }
 
-    @Deprecated("Back goes back in the page when it is shown as it is")
-    override fun onBackPressed() {
-        if (loader.visibility == View.VISIBLE && loader.canGoBack()) loader.goBack()
-        else @Suppress("DEPRECATION") super.onBackPressed()
+    /** Back within the page when it is shown as it is; false when there is nowhere to go back to. */
+    fun back(): Boolean {
+        if (loader.visibility == View.VISIBLE && loader.canGoBack()) { loader.goBack(); return true }
+        return false
     }
 
-    override fun onDestroy() {
+    fun destroy() {
         main.removeCallbacksAndMessages(null)
         loader.destroy(); reader.destroy()
-        super.onDestroy()
     }
-
-    /** What Readability found. */
-    data class Article(val title: String, val byline: String, val site: String, val content: String, val length: Int,
-                       val image: String, val published: String, val lang: String, val dir: String)
 }
 
 /** The reader's page: built from Readability's article, no scripts. */
