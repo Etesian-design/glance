@@ -193,6 +193,8 @@ class ChatActivity : AppCompatActivity() {
         list = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@ChatActivity).apply { stackFromEnd = true }
             adapter = this@ChatActivity.adapter
+            // a streaming answer changes many times a second: redraw in place, no cross-fade of old and new
+            (itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
             clipToPadding = false
             setPadding(0, px(8f), 0, px(8f))
         }
