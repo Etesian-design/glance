@@ -363,8 +363,10 @@ class ChatActivity : AppCompatActivity() {
         if (i < 0) return
         val was = messages[i].message
         messages[i] = messages[i].copy(message = was.copy(content = text, extra = extra ?: was.extra))
+        // at the bottom: follow the answer's newest lines; scrolled up: leave the reader where they are
+        val follow = !list.canScrollVertically(1)
         adapter.notifyItemChanged(i)
-        if (!list.canScrollVertically(1) || i == messages.size - 1) list.scrollToPosition(i)
+        if (follow) list.post { list.scrollBy(0, Int.MAX_VALUE / 4) }
     }
 
     private fun stop() { call?.cancel(); hideConfirm() }
