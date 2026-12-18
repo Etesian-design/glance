@@ -225,3 +225,34 @@ class ModelStore(val dir: File, val cacheDir: File) {
         private fun https(url: String) = java.net.URL(url).openConnection() as java.net.HttpURLConnection
     }
 }
+
+/**
+ * What a kept conversation has seen, so the next turn can carry on in it instead of reading the whole chat again: it
+ * carries on when the chat is what it saw plus one new message (the user's next one, or a tool's result), with the
+ * same instructions and tools. Anything else (an edited or deleted message, another chat, a stopped answer) starts over.
+ */
+class Turns {
+    private var setup: String? = null
+    private var seen: List<String> = emptyList()
+
+    /** Whether [messages] carries on what was seen; if not, what was seen is forgotten. */
+    fun carriesOn(system: String, tools: List<ToolSpec>, messages: List<Message>): Boolean {
+        val ok = setup == setup(system, tools) && messages.size == seen.size + 1 && messages.dropLast(1).map(::key) == seen
+        if (!ok) forget()
+        return ok
+    }
+
+    /** The conversation now holds [messages] and the answer it gave. */
+    fun answered(system: String, tools: List<ToolSpec>, messages: List<Message>, reply: Reply) {
+        setup = setup(system, tools)
+        seen = messages.map(::key) + key(Message.ASSISTANT, reply.text, reply.calls)
+    }
+
+    fun forget() { setup = null; seen = emptyList() }
+
+    private fun setup(system: String, tools: List<ToolSpec>) = system + "\u0000" + tools.joinToString("\u0000") { it.name + it.schema }
+    private fun key(m: Message) = key(m.role, m.content, if (m.role == Message.ASSISTANT) ToolJson.calls(m) else emptyList()) +
+        if (m.role == Message.TOOL) "\u0000" + (ToolJson.of(m)?.first?.name ?: "") else ""
+    private fun key(role: String, text: String, calls: List<ToolCall>) =
+        role + "\u0000" + text.trim() + calls.joinToString("") { "\u0000" + it.name + it.args().toString() }
+}

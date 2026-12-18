@@ -9,6 +9,8 @@ import com.bompotis.etesian.glance.ai.Reply
 import com.bompotis.etesian.glance.ai.ToolCall
 import com.bompotis.etesian.glance.ai.ToolJson
 import com.bompotis.etesian.glance.ai.ToolSpec
+import com.bompotis.etesian.glance.ai.Turns
+import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -28,7 +30,7 @@ import com.google.ai.edge.litertlm.ToolCall as LToolCall
 
 /**
  * LiteRT-LM (Google AI Edge, Apache-2.0), on the CPU: the same on every phone, and no GPU driver can take the app
- * down with it. Each answer is a fresh conversation holding the chat so far; Glance runs the tools itself
+ * down with it. A conversation is kept while the chat only grows (Turns), so a new turn does not read it all again; Glance runs the tools itself
  * (automatic tool calling off), as it does for every backend.
  */
 class LiteRtRuntime : LocalRuntime {
@@ -42,10 +44,26 @@ class LiteRtRuntime : LocalRuntime {
     }
 
     private class Loaded(private val engine: Engine) : LocalModel {
-        override fun close() = engine.close()
+        private var kept: Conversation? = null
+        private val turns = Turns()
+
+        override fun close() { drop(); engine.close() }
+
+        private fun drop() { runCatching { kept?.close() }; kept = null; turns.forget() }
 
         override fun chat(system: String, messages: List<Message>, tools: List<ToolSpec>, call: Call, onText: (String) -> Unit): Reply {
             val last = messages.lastOrNull() ?: return Reply("")
+            val carried = kept?.takeIf { turns.carriesOn(system, tools, messages) }
+            android.util.Log.d("GlanceLocal", if (carried != null) "turn carries on its conversation" else "new conversation of ${messages.size - 1} messages")
+            val conv = carried ?: fresh(system, messages, tools)
+            val reply = try { send(conv, last, call, onText) } catch (e: Throwable) { drop(); throw e }
+            // a stopped answer leaves the conversation part-way: the next turn starts over
+            if (call.cancelled) drop() else turns.answered(system, tools, messages, reply)
+            return reply
+        }
+
+        private fun fresh(system: String, messages: List<Message>, tools: List<ToolSpec>): Conversation {
+            drop()
             val history = messages.dropLast(1).map(::convert)
             val config = ConversationConfig(
                 systemInstruction = if (system.isEmpty()) null else Contents.of(system),
@@ -56,11 +74,15 @@ class LiteRtRuntime : LocalRuntime {
                 thinkingConfig = ThinkingConfig(false),
                 maxOutputToken = MAX_OUTPUT,
             )
+            return engine.createConversation(config).also { kept = it }
+        }
+
+        private fun send(conv: Conversation, last: Message, call: Call, onText: (String) -> Unit): Reply {
             val text = StringBuilder()
             val calls = ArrayList<ToolCall>()
             var error: Throwable? = null
             val done = CountDownLatch(1)
-            engine.createConversation(config).use { conv ->
+            run {
                 val stop: () -> Unit = { runCatching { conv.cancelProcess() } }
                 call.alsoCancel += stop
                 try {
