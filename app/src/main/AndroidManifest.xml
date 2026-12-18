@@ -27,6 +27,8 @@
     <uses-permission android:name="com.bompotis.etesian.launcher.permission.WEATHER_PLACE" />
     <!-- The AI settings, once Etesian Settings keeps them (docs/ai-settings-contract.md; signature). -->
     <uses-permission android:name="com.bompotis.etesian.settings.permission.AI" />
+    <!-- Asking Cloud Companion where its AI models are, through the Companion app (ai/CloudCompanion.kt) -->
+    <uses-permission android:name="com.bompotis.etesian.companion.permission.BRIDGE" />
 
     <queries>
         <intent>

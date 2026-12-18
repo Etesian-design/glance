@@ -6,7 +6,9 @@
 // APK for stock Android (.github/workflows/release.yml).
 android_app {
     name: "EtesianGlance",
-    srcs: ["app/src/main/java/**/*.kt", "app/src/main/java/**/*.java"],
+    // app/src/companion: asking Cloud Companion through the Companion app (etesian-companion-client), the ROM's only;
+    // app/src/litert (the on-device model runtime) is Gradle's only, until the ROM carries LiteRT-LM.
+    srcs: ["app/src/main/java/**/*.kt", "app/src/main/java/**/*.java", "app/src/companion/java/**/*.kt"],
     resource_dirs: ["app/src/main/res"],
     asset_dirs: ["app/src/main/assets"],
     manifest: ":EtesianGlance-manifest",
@@ -20,6 +22,7 @@ android_app {
         "androidx.appcompat_appcompat",
         "androidx.recyclerview_recyclerview",
         "androidx.preference_preference",
+        "etesian-companion-client",
     ],
     optimize: {
         enabled: false,

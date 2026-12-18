@@ -56,6 +56,7 @@ object Providers {
     const val OPEN_WEBUI = "open_webui"
     const val CUSTOM = "openai_compatible"
     const val ON_DEVICE = "on_device"
+    const val CLOUD_COMPANION = "cloud_companion"
 
     const val ANTHROPIC_VERSION = "2023-06-01"
 
@@ -84,6 +85,10 @@ object Providers {
         Preset(CUSTOM, "OpenAI-compatible server", ApiStyle.OPENAI_CHAT, "http://192.168.1.10:8080/v1", Auth.BEARER,
             keyRequired = false, models = ModelListing.OPENAI_MODELS, chatPath = "/chat/completions", ownServer = true,
             notes = "llama.cpp server, vLLM, LM Studio…: the address up to /v1; a key only if it asks for one"),
+        // Open WebUI as Cloud Companion runs it (its AI models feature); a paired phone finds the address (CloudCompanion)
+        Preset(CLOUD_COMPANION, "Cloud Companion", ApiStyle.OPENAI_CHAT, "http://cloud-companion.local:3000", Auth.BEARER,
+            keyRequired = true, models = ModelListing.OPEN_WEBUI_MODELS, chatPath = "/api/chat/completions", ownServer = true,
+            notes = "The AI models of your Cloud Companion (Open WebUI); an API key from Open WebUI's Settings → Account → API keys"),
         Preset(ON_DEVICE, "On this phone", ApiStyle.ON_DEVICE, "", Auth.NONE, keyRequired = false,
             models = ModelListing.ON_DEVICE_FILES, chatPath = "",
             notes = "A model that runs on the phone itself: nothing leaves it; slower, and it uses the battery while it answers"),

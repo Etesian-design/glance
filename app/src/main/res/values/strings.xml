@@ -335,4 +335,14 @@
     <string name="ai_local_try_ok">The model said: %1$s</string>
     <string name="ai_models_channel">Model downloads</string>
     <string name="ai_models_downloading">Downloading %1$s</string>
+    <!-- Cloud Companion (ai/CloudCompanion.kt) -->
+    <string name="ai_cc">Cloud Companion</string>
+    <string name="ai_cc_manual">Type the address of your Cloud Companion\'s Open WebUI, such as http://cloud-companion.local:3000. Turn its AI models on in Cloud Companion\'s Settings → Features → AI models; then make an API key in Open WebUI\'s Settings → Account → API keys.</string>
+    <string name="ai_cc_find">Find it on Cloud Companion</string>
+    <string name="ai_cc_find_summary">Asks the Cloud Companion this phone is paired with where its AI models are</string>
+    <string name="ai_cc_asking">Asking Cloud Companion…</string>
+    <string name="ai_cc_off">Cloud Companion has no AI models yet. Turn them on in its Settings → Features → AI models, then come back here.</string>
+    <string name="ai_cc_found">Found at %1$s. Now make an API key in Open WebUI (Settings → Account → API keys) and paste it below.</string>
+    <string name="ai_cc_found_ollama">Found Ollama at %1$s: no key needed.</string>
+    <string name="ai_cc_unreachable">It does not answer right now: is it still starting?</string>
 </resources>

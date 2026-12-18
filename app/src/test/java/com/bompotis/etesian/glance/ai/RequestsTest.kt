@@ -81,7 +81,7 @@ class RequestsTest {
     }
 
     @Test fun everyPresetIsComplete() {
-        assertEquals(8, Providers.all.map { it.id }.toSet().size)
+        assertEquals(9, Providers.all.map { it.id }.toSet().size)
         // the HTTP ones; "On this phone" has no address
         Providers.all.filter { it.style != ApiStyle.ON_DEVICE }.forEach { p ->
             assertTrue(p.id, p.defaultUrl.startsWith("http"))

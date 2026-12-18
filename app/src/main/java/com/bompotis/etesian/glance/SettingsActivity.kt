@@ -24,6 +24,7 @@ import com.bompotis.etesian.glance.ai.Mcp
 import com.bompotis.etesian.glance.ai.McpServer
 import com.bompotis.etesian.glance.ai.Providers
 import com.bompotis.etesian.glance.ai.ApiStyle
+import com.bompotis.etesian.glance.ai.CloudCompanion
 import com.bompotis.etesian.glance.ai.Local
 import com.bompotis.etesian.glance.ai.LocalCatalogue
 import com.bompotis.etesian.glance.ai.ModelJob
@@ -310,6 +311,7 @@ class SettingsActivity : AppCompatActivity() {
         fun edit(f: (Backend) -> Backend) { own?.backend(id)?.let { own.save(f(it)) } }
         addView(Kit.note(c, p.name + (if (p.notes.isEmpty()) "" else " · " + p.notes)))
         if (p.style == ApiStyle.ON_DEVICE) { localBackend(b, own, ::edit); return@scroll }
+        if (p.id == Providers.CLOUD_COMPANION) cloudCompanion(b, own)
         // saved as typed: leaving the page without the keyboard's Done keeps what was typed
         fun field(label: Int, value: String, hint: String = s(label), set: (String) -> Unit) {
             addView(Kit.header(c, s(label)))
@@ -391,6 +393,40 @@ class SettingsActivity : AppCompatActivity() {
             else -> s(R.string.ai_local_progress, name, if (st.total > 0) (st.done * 100 / st.total).toInt() else 0,
                 ModelStore.mb(st.done), ModelStore.mb(st.total))
         }
+    }
+
+    /** What Cloud Companion last said, by backend: shown on its page. */
+    private val ccNotes = HashMap<String, String>()
+
+    /**
+     * A Cloud Companion backend: a phone paired with it (through the Companion app) asks where its AI models are and
+     * fills the address in, once by itself when there is none yet; without the Companion app the address is typed.
+     */
+    private fun LinearLayout.cloudCompanion(b: Backend, own: GlanceAiConfig?) {
+        val c = this@SettingsActivity
+        val bridge = CloudCompanion.bridge
+        addView(Kit.header(c, s(R.string.ai_cc)))
+        if (bridge == null) { addView(Kit.note(c, s(R.string.ai_cc_manual))); return }
+        ccNotes[b.id]?.let { addView(Kit.note(c, it)) }
+        if (own == null) return
+        fun ask() {
+            ccNotes[b.id] = s(R.string.ai_cc_asking); reload()
+            bridge.ai(c) { ai, err ->
+                ccNotes[b.id] = when {
+                    err != null -> err
+                    ai == null || !ai.configured -> s(R.string.ai_cc_off)
+                    else -> {
+                        own.backend(b.id)?.let { own.save(CloudCompanion.apply(it, ai)) }
+                        s(if (ai.ollama) R.string.ai_cc_found_ollama else R.string.ai_cc_found, ai.url) +
+                            (if (ai.reachable) "" else " " + s(R.string.ai_cc_unreachable))
+                    }
+                }
+                if (!isDestroyed) reload()
+            }
+        }
+        addView(Kit.row(c, s(R.string.ai_cc_find), s(R.string.ai_cc_find_summary), chevron = false) { ask() })
+        // a new one: ask straight away
+        if (b.baseUrl.isEmpty() && b.id !in ccNotes) main.post { ask() }
     }
 
     /** Which backend a picked model file is for. */
