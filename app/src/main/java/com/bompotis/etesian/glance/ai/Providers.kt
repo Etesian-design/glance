@@ -98,19 +98,23 @@ data class Backend(
     val model: String,
     val systemPrompt: String = "",
     val key: String = "",
+    /** Offer the model tools (the phone's, MCP servers'); off for a model or server that cannot take them. */
+    val tools: Boolean = true,
 ) {
     val preset: Preset get() = Providers.of(provider)
     override fun toString() = "Backend($id, $provider, $label, $baseUrl, $model)"
 }
 
 /**
- * A message as the APIs keep them: a role ("system", "user", "assistant", later "tool") and its text. [extra] is
- * JSON for what is not text (tool calls and their results, later); empty for now.
+ * A message as the APIs keep them: a role ("system", "user", "assistant", "tool") and its text. [extra] is JSON for
+ * what is not text: the tool calls an answer made, the call a tool message answers ([ToolJson]).
  */
 data class Message(val role: String, val content: String, val extra: String = "") {
     companion object {
         const val SYSTEM = "system"
         const val USER = "user"
         const val ASSISTANT = "assistant"
+        /** A tool's result ([ToolJson]): the call it answers is in [extra]. */
+        const val TOOL = "tool"
     }
 }

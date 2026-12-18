@@ -10,14 +10,19 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
 /** A failure worth showing as it is: what went wrong in words, never a stack trace. */
-class AiException(message: String) : IOException(message)
+class AiException(message: String, val code: Int = 0, val detail: String = "") : IOException(message)
+
+/** One answer: its text, and the tools it called (then it waits for their results). */
+data class Reply(val text: String, val calls: List<ToolCall> = emptyList())
 
 /** One request in flight: [cancel] stops it at once, from any thread. */
 class Call {
     @Volatile var cancelled = false
         private set
     @Volatile internal var connection: HttpURLConnection? = null
-    fun cancel() { cancelled = true; runCatching { connection?.disconnect() } }
+    /** Also stopped on [cancel]: the tools' own requests (MCP). */
+    val alsoCancel = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    fun cancel() { cancelled = true; runCatching { connection?.disconnect() }; alsoCancel.forEach { runCatching { it() } } }
 }
 
 /**
@@ -26,10 +31,11 @@ class Call {
  */
 interface Engine {
     /**
-     * Streams the answer to [messages]: [onText] for each piece, on this thread. Returns the whole answer; throws
+     * Streams the answer to [messages], offering [tools]: [onText] for each piece, on this thread. Returns the whole
+     * answer and the tool calls it made; throws
      * [AiException] with a readable message. Stops quietly (returning what came) when [call] is cancelled.
      */
-    fun chat(b: Backend, messages: List<Message>, model: String, call: Call, onText: (String) -> Unit): String
+    fun chat(b: Backend, messages: List<Message>, model: String, call: Call, tools: List<ToolSpec>, onText: (String) -> Unit): Reply
     fun models(b: Backend, call: Call = Call()): List<Requests.Model>
 }
 
@@ -40,8 +46,12 @@ object Client {
 
     fun engine(@Suppress("UNUSED_PARAMETER") b: Backend): Engine = Http
 
-    fun chat(b: Backend, messages: List<Message>, model: String = b.model, call: Call = Call(), onText: (String) -> Unit = {}) =
-        engine(b).chat(b, messages, model, call, onText)
+    fun chat(b: Backend, messages: List<Message>, model: String = b.model, call: Call = Call(), onText: (String) -> Unit = {}): String =
+        engine(b).chat(b, messages, model, call, emptyList(), onText).text
+
+    /** One answer with [tools] offered: its text and the calls it made. */
+    fun turn(b: Backend, messages: List<Message>, model: String = b.model, call: Call = Call(), tools: List<ToolSpec> = emptyList(),
+             onText: (String) -> Unit = {}): Reply = engine(b).chat(b, messages, model, call, tools, onText)
 
     fun models(b: Backend, call: Call = Call()) = engine(b).models(b, call)
 
@@ -49,18 +59,25 @@ object Client {
     fun test(b: Backend): Int = models(b).size
 
     object Http : Engine {
-        override fun chat(b: Backend, messages: List<Message>, model: String, call: Call, onText: (String) -> Unit): String {
+        override fun chat(b: Backend, messages: List<Message>, model: String, call: Call, tools: List<ToolSpec>, onText: (String) -> Unit): Reply {
             if (model.isBlank()) throw AiException("Choose a model first")
-            val r = Requests.chat(b, messages, model)
+            val r = Requests.chat(b, messages, model, tools)
+            // tool calls by their index in the answer: id, name, the arguments' pieces
+            val ids = sortedMapOf<Int, String>(); val names = HashMap<Int, String>(); val args = HashMap<Int, StringBuilder>()
             val out = StringBuilder()
             var error: String? = null
             var done = false
             val parser = SseParser { event, data ->
-                when (val c = Events.read(b.preset.style, event, data)) {
+                for (c in Events.all(b.preset.style, event, data)) when (c) {
                     is Chunk.Text -> if (!done && !call.cancelled) { out.append(c.text); onText(c.text) }
                     is Chunk.Done -> done = true
                     is Chunk.Error -> error = c.message
-                    null -> {}
+                    is Chunk.ToolStart -> {
+                        if (c.id.isNotEmpty() || c.index !in ids) ids[c.index] = c.id.ifEmpty { ids[c.index].orEmpty() }
+                        if (c.name.isNotEmpty()) names[c.index] = names[c.index].orEmpty() + c.name
+                    }
+                    is Chunk.ToolArgs -> { if (c.index !in ids) ids[c.index] = ""; args.getOrPut(c.index) { StringBuilder() }.append(c.json) }
+                    is Chunk.Stop -> {}
                 }
             }
             open(r, call) { c ->
@@ -74,7 +91,11 @@ object Client {
                 }
             }
             error?.let { throw AiException(it) }
-            return out.toString()
+            val calls = ids.mapNotNull { (i, id) ->
+                val name = names[i] ?: return@mapNotNull null
+                ToolCall(id.ifEmpty { "call_$i" }, name, args[i]?.toString().orEmpty().ifBlank { "{}" })
+            }
+            return Reply(out.toString(), if (call.cancelled) emptyList() else calls)
         }
 
         override fun models(b: Backend, call: Call): List<Requests.Model> {
@@ -109,7 +130,8 @@ object Client {
                 val code = c.responseCode
                 if (code !in 200..299) {
                     val body = runCatching { c.errorStream?.reader(Charsets.UTF_8)?.use { it.readText() } }.getOrNull().orEmpty()
-                    throw AiException(httpError(code, Requests.errorMessage(body)))
+                    val detail = Requests.errorMessage(body)
+                    throw AiException(httpError(code, detail), code, detail ?: body.take(500))
                 }
                 read(c)
             } catch (e: AiException) {

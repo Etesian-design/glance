@@ -158,4 +158,26 @@ class ClientTest {
         assertTrue(Client.networkError(java.net.UnknownHostException("x")).startsWith("The server is not reachable"))
         assertTrue(Client.networkError(java.net.SocketTimeoutException()).contains("too long"))
     }
+
+    @Test fun openAiToolCallsAssembled() {
+        route("/v1/chat/completions") { x ->
+            stream(x, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"get_datetime\",\"arguments\":\"\"}}," +
+                "{\"index\":1,\"id\":\"c2\",\"function\":{\"name\":\"search_phone\",\"arguments\":\"{\\\"query\"}}]}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"arguments\":\"\\\":\\\"x\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+                "data: [DONE]\n\n")
+        }
+        val b = Backend("x", Providers.CUSTOM, "Local", "$base/v1", "m")
+        val spec = ToolSpec("get_datetime", "now", ToolSpec.schema(emptyMap()))
+        val r = Client.turn(b, listOf(Message(Message.USER, "Hi")), tools = listOf(spec))
+        assertEquals(listOf(ToolCall("c1", "get_datetime", "{}"), ToolCall("c2", "search_phone", "{\"query\":\"x\"}")), r.calls)
+        assertEquals("get_datetime", JSONObject(bodies.single()).getJSONArray("tools").getJSONObject(0).getJSONObject("function").getString("name"))
+    }
+
+    @Test fun errorsKeepTheirCode() {
+        route("/v1/chat/completions") { x -> reply(x, 400, "{\"error\":{\"message\":\"model does not support tools\"}}") }
+        val b = Backend("x", Providers.OLLAMA, "O", base, "m")
+        val e = runCatching { Client.turn(b, listOf(Message(Message.USER, "Hi")), tools = listOf(ToolSpec("t", "", ToolSpec.schema(emptyMap())))) }.exceptionOrNull() as AiException
+        assertEquals(400, e.code)
+        assertTrue(Agent.refusesTools(e))
+    }
 }

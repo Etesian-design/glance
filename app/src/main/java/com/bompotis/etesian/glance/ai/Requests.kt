@@ -29,26 +29,75 @@ object Requests {
         putAll(b.preset.headers)
     }
 
-    /** A streamed chat: [messages] as they are; the backend's system prompt first (Anthropic: its own field). */
-    fun chat(b: Backend, messages: List<Message>, model: String = b.model): Request {
+    /**
+     * A streamed chat: [messages] as they are; the backend's system prompt first (Anthropic: its own field). [tools]
+     * are offered when there are any; earlier tool calls and results ([ToolJson]) go back in each API's own shape.
+     */
+    fun chat(b: Backend, messages: List<Message>, model: String = b.model, tools: List<ToolSpec> = emptyList()): Request {
         val system = (listOf(b.systemPrompt) + messages.filter { it.role == Message.SYSTEM }.map { it.content })
             .map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
         val turns = messages.filter { it.role != Message.SYSTEM }
         val body = JSONObject().put("model", model).put("stream", true)
         when (b.preset.style) {
-            ApiStyle.OPENAI_CHAT -> body.put("messages", JSONArray().apply {
-                if (system.isNotEmpty()) put(JSONObject().put("role", "system").put("content", system))
-                turns.forEach { put(JSONObject().put("role", it.role).put("content", it.content)) }
-            })
+            ApiStyle.OPENAI_CHAT -> {
+                body.put("messages", JSONArray().apply {
+                    if (system.isNotEmpty()) put(JSONObject().put("role", "system").put("content", system))
+                    turns.forEach { put(openAiMessage(it)) }
+                })
+                if (tools.isNotEmpty()) body.put("tools", JSONArray().apply {
+                    tools.forEach { t ->
+                        put(JSONObject().put("type", "function").put("function",
+                            JSONObject().put("name", t.name).put("description", t.description).put("parameters", t.schema)))
+                    }
+                })
+            }
             ApiStyle.ANTHROPIC_MESSAGES -> {
                 body.put("max_tokens", MAX_TOKENS)
                 if (system.isNotEmpty()) body.put("system", system)
-                body.put("messages", JSONArray().apply {
-                    turns.forEach { put(JSONObject().put("role", it.role).put("content", it.content)) }
+                body.put("messages", anthropicMessages(turns))
+                if (tools.isNotEmpty()) body.put("tools", JSONArray().apply {
+                    tools.forEach { t -> put(JSONObject().put("name", t.name).put("description", t.description).put("input_schema", t.schema)) }
                 })
             }
         }
         return Request("POST", base(b) + b.preset.chatPath, headers(b) + ("Accept" to "text/event-stream"), body.toString())
+    }
+
+    private fun openAiMessage(m: Message): JSONObject {
+        ToolJson.of(m)?.let { (call, _) -> return JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", m.content) }
+        val calls = if (m.role == Message.ASSISTANT) ToolJson.calls(m) else emptyList()
+        val o = JSONObject().put("role", m.role)
+        if (calls.isEmpty()) return o.put("content", m.content)
+        o.put("content", if (m.content.isEmpty()) JSONObject.NULL else m.content)
+        return o.put("tool_calls", JSONArray().apply {
+            calls.forEach { put(JSONObject().put("id", it.id).put("type", "function")
+                .put("function", JSONObject().put("name", it.name).put("arguments", it.arguments.ifBlank { "{}" }))) }
+        })
+    }
+
+    /** Anthropic: tool calls are tool_use blocks of the answer; results are tool_result blocks of one user turn. */
+    private fun anthropicMessages(turns: List<Message>): JSONArray {
+        val out = JSONArray()
+        var results: JSONArray? = null
+        fun flush() { results?.let { out.put(JSONObject().put("role", "user").put("content", it)) }; results = null }
+        for (m in turns) {
+            val tool = ToolJson.of(m)
+            if (tool != null) {
+                val (call, error) = tool
+                (results ?: JSONArray().also { results = it }).put(JSONObject().put("type", "tool_result")
+                    .put("tool_use_id", call.id).put("content", m.content).apply { if (error) put("is_error", true) })
+                continue
+            }
+            flush()
+            val calls = if (m.role == Message.ASSISTANT) ToolJson.calls(m) else emptyList()
+            if (calls.isEmpty()) { out.put(JSONObject().put("role", m.role).put("content", m.content)); continue }
+            out.put(JSONObject().put("role", "assistant").put("content", JSONArray().apply {
+                if (m.content.isNotEmpty()) put(JSONObject().put("type", "text").put("text", m.content))
+                calls.forEach { put(JSONObject().put("type", "tool_use").put("id", it.id).put("name", it.name).put("input", it.args())) }
+            }))
+        }
+        flush()
+        return out
     }
 
     /** Where the models are listed; Ollama's second choice is its OpenAI-compatible list. */

@@ -13,7 +13,8 @@ class SseTest {
     }
 
     private fun chunks(style: ApiStyle, vararg pieces: String): List<Chunk> =
-        events(*pieces).mapNotNull { (e, d) -> Events.read(style, e, d) }
+        // the text and the end; why it stopped is ToolsTest's
+        events(*pieces).flatMap { (e, d) -> Events.all(style, e, d) }.filter { it !is Chunk.Stop }
 
     @Test fun eventsSplitAnywhere() {
         val whole = "event: a\ndata: {\"x\":1}\n\n: keep-alive\n\ndata: one\ndata: two\n\n"
@@ -93,8 +94,8 @@ class SseTest {
             "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n"))
     }
 
-    @Test fun anthropicIgnoresNonTextDeltas() {
+    @Test fun anthropicIgnoresUnknownDeltas() {
         assertEquals(emptyList<Chunk>(), chunks(ApiStyle.ANTHROPIC_MESSAGES,
-            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\"}}\n\n"))
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hm\"}}\n\n"))
     }
 }
