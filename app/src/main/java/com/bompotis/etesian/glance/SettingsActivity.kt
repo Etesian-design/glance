@@ -264,7 +264,7 @@ class SettingsActivity : AppCompatActivity() {
         val own = Ai.config(c) as? GlanceAiConfig ?: return@scroll
         Providers.all.forEach { p ->
             addView(Kit.row(c, p.name, p.notes) {
-                val b = Backend(Ai.newId(), p.id, p.name, p.defaultUrl, "")
+                val b = Backend(Ai.newId(), p.id, p.name, if (p.ownServer) "" else p.defaultUrl, "")
                 own.save(b)
                 if (own.backends().size == 1) own.setDefault(b.id)
                 stack.removeAt(stack.size - 1); open("ai_backend:${b.id}")
@@ -280,20 +280,22 @@ class SettingsActivity : AppCompatActivity() {
         val p = b.preset
         fun edit(f: (Backend) -> Backend) { own?.backend(id)?.let { own.save(f(it)) } }
         addView(Kit.note(c, p.name + (if (p.notes.isEmpty()) "" else " · " + p.notes)))
-        fun field(label: Int, value: String, set: (String) -> Unit) {
+        // saved as typed: leaving the page without the keyboard's Done keeps what was typed
+        fun field(label: Int, value: String, hint: String = s(label), set: (String) -> Unit) {
             addView(Kit.header(c, s(label)))
-            addView(Kit.boxed(c, Kit.field(c, s(label), value) { set(it) }.apply { isEnabled = own != null }))
+            addView(Kit.boxed(c, Kit.field(c, hint, value, changed = { set(it.trim()) }).apply { isEnabled = own != null }))
         }
         field(R.string.ai_label, b.label) { v -> if (v.isNotEmpty()) edit { it.copy(label = v) } }
-        field(R.string.ai_url, b.baseUrl) { v -> edit { it.copy(baseUrl = v) } }
+        // a server of the user's own starts empty: the preset's address is only an example (a hint)
+        field(R.string.ai_url, b.baseUrl, hint = p.defaultUrl) { v -> edit { it.copy(baseUrl = v) } }
         if (p.auth != Auth.NONE && own != null) {
             addView(Kit.header(c, s(R.string.ai_key)))
-            addView(Kit.boxed(c, Kit.field(c, s(R.string.ai_key)) { v -> if (v.isNotEmpty()) own.save(own.backend(id)!!, v) }.apply {
+            addView(Kit.boxed(c, Kit.field(c, s(R.string.ai_key), changed = { v -> if (v.isNotBlank()) own.save(own.backend(id)!!, v.trim()) }).apply {
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             }))
             if (own.key(id).isNotEmpty()) addView(Kit.note(c, s(R.string.ai_key_kept)))
         }
-        val modelField = Kit.field(c, s(R.string.ai_model), b.model) { v -> edit { it.copy(model = v) } }.apply { isEnabled = own != null }
+        val modelField = Kit.field(c, s(R.string.ai_model), b.model, changed = { v -> edit { it.copy(model = v.trim()) } }).apply { isEnabled = own != null }
         addView(Kit.header(c, s(R.string.ai_model)))
         addView(Kit.boxed(c, modelField))
         addView(Kit.row(c, s(R.string.ai_load_models), null, chevron = false) {
@@ -310,8 +312,9 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
         })
-        val sys = Kit.field(c, s(R.string.ai_system_prompt), b.systemPrompt) { v -> edit { it.copy(systemPrompt = v) } }.apply {
-            isSingleLine = false; maxLines = 6; height = ViewGroup.LayoutParams.WRAP_CONTENT
+        // several lines, so Enter is a new line and never "done": saved as it is typed
+        val sys = Kit.field(c, s(R.string.ai_system_prompt), b.systemPrompt, changed = { v -> edit { it.copy(systemPrompt = v.trim()) } }).apply {
+            isSingleLine = false; minHeight = (48 * resources.displayMetrics.density).toInt(); maxLines = 6 // Kit.field fixes the height: set again
             setPadding(paddingLeft, (12 * resources.displayMetrics.density).toInt(), paddingRight, (12 * resources.displayMetrics.density).toInt())
             isEnabled = own != null
         }

@@ -200,7 +200,7 @@ class ChatActivity : AppCompatActivity() {
         frame.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(12f), px(6f), px(8f), px(8f)) }
         input = Kit.field(this, getString(R.string.ai_message_hint)).apply {
-            isSingleLine = false; maxLines = 5; minHeight = px(48f); height = ViewGroup.LayoutParams.WRAP_CONTENT
+            isSingleLine = false; minHeight = px(48f); maxLines = 5 // Kit.field fixes the height at 48 dp: min and max are set again here
             setPadding(px(18f), px(12f), px(8f), px(12f))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NONE
