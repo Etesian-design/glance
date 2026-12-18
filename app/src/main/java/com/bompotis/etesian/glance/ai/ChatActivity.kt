@@ -6,9 +6,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.EditText
@@ -271,6 +268,7 @@ class ChatActivity : AppCompatActivity() {
             var replyId = 0L
             val answer = StringBuilder()
             var savedAt = 0L
+            var drawnAt = 0L
             fun newReply() {
                 answer.setLength(0)
                 val id = store.add(chat, Message(Message.ASSISTANT, "")).also { replyId = it }
@@ -287,7 +285,9 @@ class ChatActivity : AppCompatActivity() {
                     answer.append(piece)
                     val now = answer.toString(); val id = replyId
                     if (System.currentTimeMillis() - savedAt > 1000) { store.setContent(id, now); savedAt = System.currentTimeMillis() }
-                    main.post { replyChanged(id, now) }
+                    if (System.currentTimeMillis() - drawnAt < 80) return
+                    drawnAt = System.currentTimeMillis()
+                    main.post { replyChanged(id, answer.toString()) }
                 }
                 override fun answered(text: String, calls: List<ToolCall>) {
                     val id = replyId; val extra = ToolJson.calls(calls)
@@ -422,7 +422,10 @@ class ChatActivity : AppCompatActivity() {
      * tools shows nothing itself (its steps follow it).
      */
     private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        private inner class Holder(val box: LinearLayout, val text: TextView, val more: TextView) : RecyclerView.ViewHolder(box)
+        private inner class Holder(val box: LinearLayout, val text: TextView, val more: TextView, val md: LinearLayout) : RecyclerView.ViewHolder(box) {
+            val views = MarkdownViews(md, { it.textSize = 17f; it.setTextColor(c(Ui.PRIMARY)); it.setLineSpacing(0f, 1.1f) },
+                { Ui.rounded(this@ChatActivity, Ui.SURFACE, 8f) }, c(Ui.SECONDARY), ::px)
+        }
 
         override fun getItemCount() = messages.size
 
@@ -441,7 +444,9 @@ class ChatActivity : AppCompatActivity() {
                 addView(t, LinearLayout.LayoutParams(-2, -2))
                 addView(more, LinearLayout.LayoutParams(-1, -2))
             }
-            return Holder(box, t, more)
+            val md = LinearLayout(this@ChatActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(4f), 0, px(4f)) }
+            box.addView(md, LinearLayout.LayoutParams(-1, -2))
+            return Holder(box, t, more, md)
         }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, position: Int) {
@@ -453,6 +458,7 @@ class ChatActivity : AppCompatActivity() {
             h.box.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
             h.box.setOnClickListener(null); h.box.isClickable = false
             h.more.visibility = android.view.View.GONE
+            h.md.visibility = android.view.View.GONE; h.text.visibility = android.view.View.VISIBLE
             h.text.setTextIsSelectable(tool == null)
             if (tool != null) {
                 val (callMade, error) = tool
@@ -478,7 +484,8 @@ class ChatActivity : AppCompatActivity() {
                 h.box.visibility = android.view.View.GONE; h.box.layoutParams.height = 0; return
             }
             h.box.gravity = if (mine) Gravity.END else Gravity.START
-            h.text.text = if (mine) m.content else Format.spans(m.content.ifEmpty { "…" })
+            if (mine) h.text.text = m.content
+            else { h.text.visibility = android.view.View.GONE; h.md.visibility = android.view.View.VISIBLE; h.views.show(m.content.ifEmpty { "…" }) }
             h.text.background = if (mine) Ui.rounded(this@ChatActivity, Ui.SURFACE, 14f) else null
             if (mine) h.text.setPadding(px(14f), px(10f), px(14f), px(10f)) else h.text.setPadding(0, px(4f), 0, px(4f))
             (h.text.layoutParams as LinearLayout.LayoutParams).marginStart = if (mine) px(48f) else 0
@@ -489,32 +496,5 @@ class ChatActivity : AppCompatActivity() {
             val t = s.trim()
             when { t.startsWith("{") -> org.json.JSONObject(t).toString(2); t.startsWith("[") -> org.json.JSONArray(t).toString(2); else -> s }
         }.getOrDefault(s)
-    }
-}
-
-/** Plain text with code: fenced blocks (```) and `inline code` in monospace. */
-object Format {
-    fun spans(text: String): CharSequence {
-        val out = SpannableStringBuilder()
-        var code = false
-        var first = true
-        text.split('\n').forEach { line ->
-            if (line.trimStart().startsWith("```")) { code = !code; return@forEach }
-            if (!first) out.append('\n')
-            first = false
-            val start = out.length
-            if (code) {
-                out.append(line)
-                out.setSpan(TypefaceSpan("monospace"), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            } else {
-                val parts = line.split('`')
-                parts.forEachIndexed { j, p ->
-                    val s = out.length
-                    out.append(p)
-                    if (j % 2 == 1 && j < parts.size - 1) out.setSpan(TypefaceSpan("monospace"), s, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-            }
-        }
-        return out
     }
 }
