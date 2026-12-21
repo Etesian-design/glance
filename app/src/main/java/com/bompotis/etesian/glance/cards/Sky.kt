@@ -36,9 +36,20 @@ object Sky {
     private fun hm(t: Long, z: ZoneId) = DateTimeFormatter.ofPattern("HH:mm").withZone(z).format(Instant.ofEpochMilli(t))
 
     // ── Weather ──
+    /** Android keeps the Regional preferences unit as the locale's "mu" extension; without one, the region's usual unit. */
+    internal fun fahrenheit(l: Locale): Boolean = when (l.getUnicodeLocaleType("mu")) {
+        "fahrenhe" -> true
+        "celsius", "kelvin" -> false
+        else -> l.country in setOf("US", "BS", "BZ", "KY", "PR", "PW", "LR", "FM", "MH")
+    }
+
     private fun forecast(f: Follow): String {
         val (lat, lon) = at(f)
-        val us = if (Locale.getDefault().country == "US") "&temperature_unit=fahrenheit&wind_speed_unit=mph" else ""
+        // The unit the phone asks for (Settings > System > Languages > Regional preferences; else the region's usual one),
+        // never the place's: a US phone looking at Athens still reads Fahrenheit, a phone set to Celsius never does.
+        val fahrenheit = fahrenheit(Locale.getDefault(Locale.Category.FORMAT))
+        val us = (if (fahrenheit) "&temperature_unit=fahrenheit" else "") +
+            (if (Locale.getDefault().country == "US") "&wind_speed_unit=mph" else "")
         return Net.text("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&timezone=auto&forecast_days=7" +
             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max$us").first
