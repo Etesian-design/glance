@@ -42,6 +42,8 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <package android:name="com.bompotis.etesian.feeds" />
+        <!-- Whether the Etesian launcher shows the cards (cards/CardsHost); without it Glance draws them itself -->
+        <package android:name="com.bompotis.etesian.launcher" />
         <provider android:authorities="com.bompotis.etesian.settings.ai" />
         <!-- Messaging's AI chat screen: where Ask and the chats found by search open when the ROM has it -->
         <intent>

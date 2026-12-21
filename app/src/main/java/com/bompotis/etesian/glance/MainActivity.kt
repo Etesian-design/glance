@@ -278,7 +278,17 @@ class MainActivity : Activity() {
         setOnClickListener { onTap() }
     }
 
-    private fun refresh() { NewsStore.refresh(this, force = true); showNews() }
+    private fun refresh() { NewsStore.refresh(this, force = true); refreshCards(force = true); showNews() }
+
+    // Cards: the Etesian launcher refreshes them for its News screen; where Glance draws them (CardsHost) it does it itself.
+    private val launcher by lazy { com.bompotis.etesian.glance.cards.CardsHost.launcherInstalled(this) }
+    private fun refreshCards(force: Boolean = false) {
+        if (com.bompotis.etesian.glance.cards.CardsHost.glanceDraws(desktop != null, launcher))
+            com.bompotis.etesian.glance.cards.CardsStore.refresh(this, force)
+    }
+    private val cardsChanged = object : android.database.ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) { if (query.isEmpty()) showNews() }
+    }
 
     /** While the news loads, Refresh is off and the N9 loading arc runs round its squircle. */
     private var ring: LoadingRing? = null
@@ -294,7 +304,8 @@ class MainActivity : Activity() {
         val stories = NewsStore.stories(this)
         busy(NewsStore.refreshing)
         desktop?.let { it.show(stories, com.bompotis.etesian.glance.cards.CardsStore.cards(this)); return }
-        adapter.showNews(stories, NewsStore.refreshing, NewsStore.lastRefresh(this), Setup.missing(this))
+        val cards = if (com.bompotis.etesian.glance.cards.CardsHost.glanceDraws(false, launcher)) com.bompotis.etesian.glance.cards.CardsStore.cards(this) else emptyList()
+        adapter.showNews(stories, NewsStore.refreshing, NewsStore.lastRefresh(this), Setup.missing(this), cards)
     }
 
     /** A story's long press: the N9 menu, as in every Etesian app. */
@@ -316,6 +327,8 @@ class MainActivity : Activity() {
         super.onResume()
         NewsStore.listen(newsChanged)
         NewsStore.refresh(this)
+        contentResolver.registerContentObserver(com.bompotis.etesian.glance.cards.CardsStore.URI, false, cardsChanged)
+        refreshCards()
         if (query.isEmpty()) showNews() else onQuery(field.text.toString())
     }
 
@@ -327,6 +340,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         NewsStore.unlisten(newsChanged)
+        contentResolver.unregisterContentObserver(cardsChanged)
         // Nothing is asked while Glance is away.
         main.removeCallbacks(askRunnable); asking?.cancel()
     }

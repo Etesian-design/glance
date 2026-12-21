@@ -36,14 +36,18 @@ class Rows(
         class ResultRow(val result: Result) : Row()
         class SetupCard(val needs: List<Setup.Need>) : Row()
         class Status(val text: String) : Row()
+        /** The cards, where no Etesian launcher shows them (CardsHost): a row of tiles above the news. */
+        class Cards(val cards: List<com.bompotis.etesian.glance.cards.Card>) : Row()
     }
 
     private var rows: List<Row> = emptyList()
     private val d = activity.resources.displayMetrics.density
     private fun px(dp: Int) = (dp * d).toInt()
 
-    fun showNews(stories: List<Story>, refreshing: Boolean, last: Long, missing: List<Setup.Need>) {
+    fun showNews(stories: List<Story>, refreshing: Boolean, last: Long, missing: List<Setup.Need>,
+                 cards: List<com.bompotis.etesian.glance.cards.Card> = emptyList()) {
         rows = buildList {
+            if (cards.isNotEmpty()) add(Row.Cards(cards))
             if (missing.isNotEmpty()) add(Row.SetupCard(missing))
             if (stories.isEmpty()) add(Row.Status(activity.getString(if (refreshing) R.string.loading_news else R.string.no_news)))
             var section: Section? = null
@@ -81,7 +85,7 @@ class Rows(
 
     override fun getItemCount() = rows.size
     override fun getItemViewType(position: Int) = when (rows[position]) {
-        is Row.Heading -> 0; is Row.StoryRow -> 1; is Row.ResultRow -> 2; is Row.SetupCard -> 3; is Row.Status -> 4
+        is Row.Heading -> 0; is Row.StoryRow -> 1; is Row.ResultRow -> 2; is Row.SetupCard -> 3; is Row.Status -> 4; is Row.Cards -> 5
     }
 
     private class Holder(v: View) : RecyclerView.ViewHolder(v)
@@ -91,6 +95,11 @@ class Rows(
             setPadding(px(16), px(18), px(16), px(6))
             isAllCaps = true
             letterSpacing = 0.06f
+        }
+        5 -> android.widget.HorizontalScrollView(activity).apply {
+            layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            isHorizontalScrollBarEnabled = false; clipToPadding = false
+            addView(LinearLayout(activity).apply { setPadding(px(16), px(10), px(6), px(6)) })
         }
         4 -> text(13f, Ui.SECONDARY).apply { gravity = Gravity.CENTER; setPadding(px(16), px(24), px(16), px(24)) }
         else -> LinearLayout(activity).apply {
@@ -105,6 +114,11 @@ class Rows(
             is Row.StoryRow -> bindStory(h.itemView as LinearLayout, r)
             is Row.ResultRow -> bindResult(h.itemView as LinearLayout, r.result)
             is Row.SetupCard -> bindSetup(h.itemView as LinearLayout, r.needs)
+            is Row.Cards -> ((h.itemView as ViewGroup).getChildAt(0) as LinearLayout).let { strip ->
+                strip.removeAllViews()
+                r.cards.forEach { c -> strip.addView(com.bompotis.etesian.glance.cards.CardTile.make(activity, c),
+                    LinearLayout.LayoutParams(px(156), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = px(10) }) }
+            }
         }
     }
 

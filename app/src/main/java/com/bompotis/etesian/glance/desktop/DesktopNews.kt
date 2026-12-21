@@ -216,22 +216,7 @@ class DesktopNews(private val activity: MainActivity) : FrameLayout(activity) {
     private fun cardsPane(): View {
         val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), px(8), px(12), px(8)) }
         cards.forEach { card ->
-            val tile = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply { setColor(c(Ui.SURFACE)); cornerRadius = 14 * d }
-                elevation = 1 * d
-                setPadding(px(14), px(12), px(14), px(12))
-                contentDescription = "card:" + card.title
-                setOnClickListener { activity.startActivity(Intent(activity, CardActivity::class.java).putExtra("key", card.key)) }
-            }
-            tile.addView(TextView(activity).apply {
-                text = listOf(card.title, card.detail).filter { it.isNotEmpty() }.joinToString(" · ")
-                textSize = 12f; setTextColor(c(Ui.SECONDARY)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            })
-            tile.addView(TextView(activity).apply {
-                text = card.value; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(c(Ui.PRIMARY))
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, px(2), 0, 0)
-            })
+            val tile = com.bompotis.etesian.glance.cards.CardTile.make(activity, card)
             col.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
         }
         return ScrollView(activity).apply { addView(col) }
