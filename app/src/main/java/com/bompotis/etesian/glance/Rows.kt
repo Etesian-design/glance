@@ -36,11 +36,13 @@ class Rows(
         class ResultRow(val result: Result) : Row()
         class SetupCard(val needs: List<Setup.Need>) : Row()
         class Status(val text: String) : Row()
-        /** The cards, where no Etesian launcher shows them (CardsHost): a row of tiles above the news. */
+        /** The cards, where no Etesian launcher shows them (CardsHost): the launcher's tiles above the news (CardStrip). */
         class Cards(val cards: List<com.bompotis.etesian.glance.cards.Card>) : Row()
     }
 
     private var rows: List<Row> = emptyList()
+    /** One strip for the adapter's life, so the arrow's open or closed and the drift's place outlive a refresh. */
+    private val cardStrip = com.bompotis.etesian.glance.cards.CardStrip(activity)
     private val d = activity.resources.displayMetrics.density
     private fun px(dp: Int) = (dp * d).toInt()
 
@@ -96,10 +98,9 @@ class Rows(
             isAllCaps = true
             letterSpacing = 0.06f
         }
-        5 -> android.widget.HorizontalScrollView(activity).apply {
+        5 -> cardStrip.view.apply {
+            (parent as? ViewGroup)?.removeView(this)
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            isHorizontalScrollBarEnabled = false; clipToPadding = false
-            addView(LinearLayout(activity).apply { setPadding(px(16), px(10), px(6), px(6)) })
         }
         4 -> text(13f, Ui.SECONDARY).apply { gravity = Gravity.CENTER; setPadding(px(16), px(24), px(16), px(24)) }
         else -> LinearLayout(activity).apply {
@@ -114,11 +115,7 @@ class Rows(
             is Row.StoryRow -> bindStory(h.itemView as LinearLayout, r)
             is Row.ResultRow -> bindResult(h.itemView as LinearLayout, r.result)
             is Row.SetupCard -> bindSetup(h.itemView as LinearLayout, r.needs)
-            is Row.Cards -> ((h.itemView as ViewGroup).getChildAt(0) as LinearLayout).let { strip ->
-                strip.removeAllViews()
-                r.cards.forEach { c -> strip.addView(com.bompotis.etesian.glance.cards.CardTile.make(activity, c),
-                    LinearLayout.LayoutParams(px(156), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = px(10) }) }
-            }
+            is Row.Cards -> cardStrip.show(r.cards)
         }
     }
 

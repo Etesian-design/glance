@@ -281,7 +281,7 @@ class MainActivity : Activity() {
     private fun refresh() { NewsStore.refresh(this, force = true); refreshCards(force = true); showNews() }
 
     // Cards: the Etesian launcher refreshes them for its News screen; where Glance draws them (CardsHost) it does it itself.
-    private val launcher by lazy { com.bompotis.etesian.glance.cards.CardsHost.launcherInstalled(this) }
+    private val launcher by lazy { com.bompotis.etesian.glance.cards.CardsHost.launcherInstalled(this, intent.getBooleanExtra("debug_no_launcher", false)) }
     private fun refreshCards(force: Boolean = false) {
         if (com.bompotis.etesian.glance.cards.CardsHost.glanceDraws(desktop != null, launcher))
             com.bompotis.etesian.glance.cards.CardsStore.refresh(this, force)

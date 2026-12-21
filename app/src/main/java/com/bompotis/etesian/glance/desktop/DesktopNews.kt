@@ -212,14 +212,10 @@ class DesktopNews(private val activity: MainActivity) : FrameLayout(activity) {
         activity.getDrawable(tv.resourceId)
     }
 
-    /** The cards, as small tiles: tapping one opens its page. */
+    /** The cards, the launcher's tiles one under another: a tap opens its page, a long press the cards' settings. */
     private fun cardsPane(): View {
-        val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), px(8), px(12), px(8)) }
-        cards.forEach { card ->
-            val tile = com.bompotis.etesian.glance.cards.CardTile.make(activity, card)
-            col.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10) })
-        }
-        return ScrollView(activity).apply { addView(col) }
+        val strip = com.bompotis.etesian.glance.cards.CardStrip(activity, vertical = true).apply { show(cards) }
+        return ScrollView(activity).apply { addView(strip.view) }
     }
 
     /** A list pane: stories with a small square picture, the open one marked. */
