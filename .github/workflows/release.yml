@@ -47,17 +47,27 @@ jobs:
       - name: Build and sign
         if: steps.next.outputs.version != ''
         env:
-          KS: ${{ secrets.GLANCE_KEYSTORE }}
-          KS_PASS: ${{ secrets.GLANCE_KEYSTORE_PASS }}
+          # The Etesian app key signs every Etesian app. Glance was first released with a key of its own, so each release
+          # also carries Android's key rotation proof (old key -> app key), remade here: phones that have a release signed
+          # with the old key update to this one, and new installs see the app key. Both keys are needed for that, always.
+          KS: ${{ secrets.ETESIAN_APP_KEYSTORE }}
+          KS_PASS: ${{ secrets.ETESIAN_APP_KEYSTORE_PASS }}
+          OLD_KS: ${{ secrets.GLANCE_KEYSTORE }}
+          OLD_KS_PASS: ${{ secrets.GLANCE_KEYSTORE_PASS }}
           V: ${{ steps.next.outputs.version }}
         run: |
           ./gradlew --no-daemon -q -PglanceVersion="$V" :app:testDebugUnitTest :app:assembleRelease
-          printf %s "$KS" | base64 -d > "$RUNNER_TEMP/glance.p12"
+          printf %s "$KS" | base64 -d > "$RUNNER_TEMP/app.p12"; printf %s "$OLD_KS" | base64 -d > "$RUNNER_TEMP/old.p12"
+          trap 'rm -f "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/old.p12"' EXIT
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           mkdir -p release; A="release/EtesianGlance-$V.apk"
-          "$BT/apksigner" sign --v4-signing-enabled false --ks "$RUNNER_TEMP/glance.p12" --ks-pass env:KS_PASS \
-            --out "$A" app/build/outputs/apk/release/*.apk
-          rm -f "$RUNNER_TEMP/glance.p12"
+          "$BT/apksigner" rotate --out "$RUNNER_TEMP/lineage" --old-signer --ks "$RUNNER_TEMP/old.p12" --ks-pass env:OLD_KS_PASS \
+            --new-signer --ks "$RUNNER_TEMP/app.p12" --ks-pass env:KS_PASS
+          "$BT/apksigner" sign --v4-signing-enabled false --ks "$RUNNER_TEMP/old.p12" --ks-pass env:OLD_KS_PASS \
+            --next-signer --ks "$RUNNER_TEMP/app.p12" --ks-pass env:KS_PASS --lineage "$RUNNER_TEMP/lineage" \
+            --rotation-min-sdk-version 28 --out "$A" app/build/outputs/apk/release/*.apk
+          # the signer phones see must be the app key, never the old one
+          "$BT/apksigner" verify --print-certs "$A" | grep -q "Signer #1 certificate DN: CN=Etesian$"
           "$BT/apksigner" verify "$A"
           (cd release && sha256sum "$(basename "$A")" > "$(basename "$A").sha256")
       - name: Release
