@@ -40,7 +40,12 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: Unit tests and release build
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+        # Up to 3 times: a download refused by a package server must not fail the check.
+        run: |
+          for i in 1 2 3; do
+            ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease && break
+            [ "$i" = 3 ] && exit 1; sleep $((i * 30))
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

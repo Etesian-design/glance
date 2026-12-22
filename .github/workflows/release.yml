@@ -56,7 +56,11 @@ jobs:
           OLD_KS_PASS: ${{ secrets.GLANCE_KEYSTORE_PASS }}
           V: ${{ steps.next.outputs.version }}
         run: |
-          ./gradlew --no-daemon -q -PglanceVersion="$V" :app:testDebugUnitTest :app:assembleRelease
+          # Up to 3 times: a download refused by a package server must not cost a release.
+          for i in 1 2 3; do
+            ./gradlew --no-daemon -q -PglanceVersion="$V" :app:testDebugUnitTest :app:assembleRelease && break
+            [ "$i" = 3 ] && exit 1; sleep $((i * 30))
+          done
           printf %s "$KS" | base64 -d > "$RUNNER_TEMP/app.p12"; printf %s "$OLD_KS" | base64 -d > "$RUNNER_TEMP/old.p12"
           trap 'rm -f "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/old.p12"' EXIT
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
