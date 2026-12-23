@@ -172,6 +172,8 @@
         <item quantity="other">%d web feeds</item>
     </plurals>
     <string name="web_feeds_note">Any site\'s RSS or Atom feed, followed by Glance itself. Type a site and Glance finds its feed.</string>
+    <string name="web_feeds_shared">The same list as in Etesian Feeds: a feed added or removed here is added or removed there too. Type a site and Glance finds its feed.</string>
+    <string name="feed_not_removed">Etesian Feeds did not remove it</string>
     <string name="your_interests">Your interests</string>
     <string name="reset_interests_q">Forget which topics and outlets you read?</string>
     <string name="forget">Forget</string>

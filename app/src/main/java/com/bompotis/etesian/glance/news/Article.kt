@@ -24,7 +24,7 @@ data class Article(
     val coverage: List<String> = emptyList(),
     /** A Feeds post's own id (Feeds marks posts read by it). */
     val ref: String = "",
-    /** The subscription's feed URL, for a post from one of Glance's own subscriptions. */
+    /** The subscription's feed URL, for a post of a web feed or of the Feeds app. */
     val feed: String = "",
 ) {
     val id: String get() = link

@@ -77,7 +77,13 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putStringArrayList("stack", stack) }
 
     // As it is now: the user may come back from a system page (a permission), or from the Feeds app.
-    override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app")) reload() }
+    override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app")) reload(); syncFeeds() }
+
+    /** The web feeds as they are in Feeds now; the page is drawn again only if that changes it. */
+    private fun syncFeeds() {
+        val ctx = applicationContext
+        io.execute { if (Subscriptions.sync(ctx)) runOnUiThread { if (!isDestroyed && stack.last() in setOf("main", "news", "web_feeds")) reload() } }
+    }
 
     override fun onPause() {
         super.onPause()
@@ -477,7 +483,7 @@ class SettingsActivity : AppCompatActivity() {
         val c = this@SettingsActivity
         val there = FeedsClient.available(c)
         addView(Kit.switch(c, s(R.string.use_source, s(R.string.feeds)), s(if (there) R.string.feeds_summary else R.string.feeds_missing),
-            Prefs.feeds(c) && there, enabled = there) { setNews(Prefs.FEEDS, it); reload() })
+            Prefs.feeds(c) && there, enabled = there) { setNews(Prefs.FEEDS, it); reload(); syncFeeds() })
         if (there && Prefs.feeds(c)) priority("FEEDS")
         if (there) addView(Kit.row(c, s(R.string.feeds_open), s(R.string.feeds_open_summary)) {
             runCatching { startActivity(packageManager.getLaunchIntentForPackage(FeedsClient.PACKAGE)!!) }
@@ -491,7 +497,7 @@ class SettingsActivity : AppCompatActivity() {
             val n = runCatching {
                 val subs = ctx.contentResolver.openInputStream(uri)!!.reader().use { Opml.read(it) }
                 val have = Subscriptions.all(ctx).map { it.url }.toSet()
-                subs.filter { it.url !in have }.onEach { Subscriptions.put(ctx, it) }.size
+                subs.filter { it.url !in have }.onEach { Subscriptions.put(ctx, it) }.size.also { Subscriptions.sync(ctx) }
             }.getOrDefault(-1)
             runOnUiThread {
                 toast(if (n < 0) s(R.string.opml_failed) else s(R.string.opml_imported, n))
@@ -510,7 +516,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun webFeeds() = scroll(s(R.string.web_feeds)) {
         val c = this@SettingsActivity
-        addView(Kit.note(c, s(R.string.web_feeds_note)))
+        addView(Kit.note(c, s(if (Subscriptions.shared) R.string.web_feeds_shared else R.string.web_feeds_note)))
         addView(Kit.boxed(c, Kit.field(c, s(R.string.feed_hint), done = { addFeed(it) })))
         addView(Kit.header(c, s(R.string.subscriptions)))
         val subs = Subscriptions.all(c)
@@ -519,11 +525,11 @@ class SettingsActivity : AppCompatActivity() {
             val name = sub.title.ifBlank { sub.url }
             val by = "feed:" + sub.url
             addView(Kit.row(c, name, listOf(priorityOf(by), if (sub.offline) s(R.string.offline_on, sub.url) else sub.url).filter { it.isNotEmpty() }.joinToString(" · "), chevron = false) {
-                Kit.Sheet.menu(c, name, listOf(
+                Kit.Sheet.menu(c, name, listOfNotNull(
                     Kit.Sheet.Item(s(R.string.priority)) { Kit.Sheet.choose(c, s(R.string.priority), levelNames(), level(by)) { setLevel(by, it) } },
                     Kit.Sheet.Item(s(if (sub.offline) R.string.offline_stop else R.string.keep_offline)) {
                         Subscriptions.put(c, sub.copy(offline = !sub.offline)); reload() },
-                    Kit.Sheet.Item(s(R.string.remove)) { Subscriptions.remove(c, sub.url); Prefs.setPriority(c, by, 0); newsDirty = true; reload() }))
+                    Kit.Sheet.Item(s(R.string.remove)) { removeFeed(sub.url, by) }.takeIf { Subscriptions.removable(sub) }))
             })
         }
         addView(Kit.header(c, s(R.string.opml)))
@@ -538,11 +544,21 @@ class SettingsActivity : AppCompatActivity() {
         toast(s(R.string.feed_looking))
         io.execute {
             val r = runCatching { Net.discover(text) }
+            r.onSuccess { (title, url) -> Subscriptions.add(ctx, Subscription(url, title.ifBlank { android.net.Uri.parse(url).host.orEmpty() })) }
             runOnUiThread {
                 r.onSuccess { (title, url) ->
-                    Subscriptions.put(ctx, Subscription(url, title.ifBlank { android.net.Uri.parse(url).host.orEmpty() }))
                     toast(s(R.string.feed_added, title.ifBlank { url })); newsDirty = true; reload()
                 }.onFailure { toast(s(R.string.feed_not_found)) }
+            }
+        }
+    }
+
+    private fun removeFeed(url: String, by: String) {
+        val ctx = applicationContext
+        io.execute {
+            val gone = Subscriptions.remove(ctx, url)
+            runOnUiThread {
+                if (!gone) toast(s(R.string.feed_not_removed)) else { Prefs.setPriority(ctx, by, 0); newsDirty = true; reload() }
             }
         }
     }

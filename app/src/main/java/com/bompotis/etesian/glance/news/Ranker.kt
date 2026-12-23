@@ -23,7 +23,8 @@ class Interests(
     var wanted: List<String> = emptyList()
     /** The sources' priorities from Settings ([Article.by] to +1 or -1). */
     var priorities: Map<String, Int> = emptyMap()
-    fun priority(a: Article) = priorities[a.by] ?: 0
+    /** A Feeds post counts as its own feed does, and else as the Feeds app does. */
+    fun priority(a: Article) = priorities[a.by] ?: (if (a.origin == Origin.FEEDS && a.ref.isNotEmpty()) priorities[Origin.FEEDS.name] else null) ?: 0
 
     fun opened(a: Article, now: Long = System.currentTimeMillis()) {
         decay(now)

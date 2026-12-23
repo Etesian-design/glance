@@ -50,7 +50,8 @@ downloaded again in Messaging.
 
 - **Google News** without the app or the page: its RSS feeds (Top stories and the topics picked in Settings) for the
   phone's language and country. No ads, no tracking scripts.
-- **Your feeds**: the Etesian Feeds app's subscriptions, mixed in.
+- **Your feeds**: any site's RSS or Atom feed. With the Etesian Feeds app they are one list: a feed added or removed in
+  either app is so in both.
 - **Picked on the phone** (`news/Ranker.kt`): articles about the same thing become one story; a story ranks by how
   fresh it is (half-life 8 hours), how many outlets cover it, whether it is one of your feeds, and what you read
   (topics, outlets and words you open count more, "Fewer like this" counts less, fading over two weeks). Top stories

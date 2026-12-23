@@ -34,6 +34,8 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- The Feeds app's subscriptions (signature: granted to an Etesian-signed Glance). -->
     <uses-permission android:name="com.bompotis.etesian.feeds.permission.READ" />
+    <!-- One list of feeds for both apps: a feed added or removed in Glance is so in Feeds. -->
+    <uses-permission android:name="com.bompotis.etesian.feeds.permission.WRITE" />
     <!-- Platform key only (Etesian): app shortcuts like a launcher, and switching its own notification access on. -->
     <uses-permission android:name="android.permission.ACCESS_SHORTCUTS" />
     <uses-permission android:name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />

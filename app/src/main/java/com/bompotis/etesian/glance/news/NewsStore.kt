@@ -113,8 +113,10 @@ object NewsStore {
             jobs += fetchers.submit<List<Article>> { GoogleNews.articles(get(GoogleNews.searchUrl(k, edition)), "", top = false).take(20) }
         }
         if (Prefs.yahoo(ctx)) jobs += fetchers.submit<List<Article>> { Yahoo.articles(get(Yahoo.URL)) }
-        // Glance's own subscriptions.
-        Subscriptions.all(ctx).forEach { sub ->
+        // The web feeds: Etesian Feeds' posts, and Glance fetches the ones Feeds does not.
+        runCatching { Subscriptions.sync(ctx) }.onFailure { Log.w(TAG, "feeds", it) }
+        val posts = if (Prefs.feeds(ctx)) FeedsClient.items(ctx) else emptyList()
+        Subscriptions.toFetch(ctx, posts.map { it.feed }.toSet()).forEach { sub ->
             jobs += fetchers.submit<List<Article>> { Subscriptions.articles(sub, feed(sub.url)).take(40) }
         }
         // Publishers' feeds, for their pictures only (Google's carry none).
@@ -131,7 +133,7 @@ object NewsStore {
                 top = same.any { it.top }, coverage = same.flatMap { it.coverage }.distinct())
         }
         val links = merged.map { it.link }.toHashSet()
-        val all = if (!Prefs.feeds(ctx)) merged else merged + FeedsClient.items(ctx).filter { it.link !in links }
+        val all = merged + posts.filter { it.link !in links }
         val donors = donorJobs.flatMap { f -> runCatching { f.get(30, TimeUnit.SECONDS) }.getOrDefault(emptyList()) }
         // A picture found before stays (no fetching the page again).
         val known = cached(ctx).filter { it.image.isNotEmpty() }.associate { it.link to it.image }
