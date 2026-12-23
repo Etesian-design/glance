@@ -53,8 +53,12 @@ class ChatActivity : AppCompatActivity() {
         private fun where(ctx: Context, data: String): Intent {
             val pm = ctx.packageManager
             val m = Intent(MESSAGING_ACTION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val pkg = pm.queryIntentActivities(m, 0).map { it.activityInfo.packageName }
-                .firstOrNull { pm.checkPermission(PERMISSION, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+            val granted = android.content.pm.PackageManager.PERMISSION_GRANTED
+            // ...and only a screen Glance may start: a Messaging that keeps the chats itself guards its screen with a
+            // permission of its own, which this Glance does not hold; Glance's chats then open here
+            val pkg = pm.queryIntentActivities(m, 0).map { it.activityInfo }
+                .firstOrNull { pm.checkPermission(PERMISSION, it.packageName) == granted &&
+                    (it.permission == null || pm.checkPermission(it.permission, ctx.packageName) == granted) }?.packageName
             return (if (pkg != null) m.setPackage(pkg) else base(ctx)).setData(android.net.Uri.parse(data))
         }
 
