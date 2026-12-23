@@ -12,6 +12,12 @@
         android:name="com.bompotis.etesian.glance.permission.AI_CHATS"
         android:protectionLevel="signature|preinstalled" />
 
+    <!-- The assistant in Etesian Messaging searches the phone through Glance (search/PhoneSearch.kt; Messaging's
+         docs/search-phone-contract.md): apps signed as Glance is. -->
+    <permission
+        android:name="com.bompotis.etesian.glance.permission.SEARCH_PHONE"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -117,6 +123,28 @@
             android:permission="com.bompotis.etesian.glance.permission.READ"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Opens a result the assistant in Etesian Messaging found through Glance's search of the phone -->
+        <activity
+            android:name=".search.PhoneOpen"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:permission="com.bompotis.etesian.glance.permission.SEARCH_PHONE"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.bompotis.etesian.glance.OPEN_PHONE_RESULT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Glance's search of the phone, for the assistant in Etesian Messaging -->
+        <provider
+            android:name=".search.PhoneSearchProvider"
+            android:authorities="com.bompotis.etesian.glance.search.phone"
+            android:exported="true"
+            android:permission="com.bompotis.etesian.glance.permission.SEARCH_PHONE" />
 
         <provider
             android:name=".ai.ChatsProvider"
