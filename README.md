@@ -17,31 +17,34 @@ Type a few letters and Glance looks everywhere at once, best matches first:
 | Settings | the Settings pages people look for (Wi-Fi, Battery, Developer options…) | — |
 | Files | by name | all files access |
 | News | today's stories and the Feeds app's posts | — |
-| Chats | earlier chats with an AI model, by what was said | Settings → AI |
-| Ask | the query asked of the default AI backend | a backend in Settings → AI |
+| Chats | earlier chats with the AI assistant, by what was said | Etesian Messaging, with a backend set up in it |
+| Ask | the query asked of the AI assistant | Etesian Messaging, with a backend set up in it |
 | Web | the query in the chosen search engine (DuckDuckGo by default); suggestions are opt-in | — |
 
 Matching is Sesame's: the start of the name, the start of any word, initials (`gm` → Google Maps), or several
 words each starting a word (`ma ka` → Maria Karra); letters in order only as a last resort. Enter opens the first
 result. Nothing typed leaves the phone unless web suggestions are switched on.
 
-## Ask an AI model
+## Ask the AI assistant
 
-Off until you add a backend in Settings → AI. Until then Glance sends nothing. Once you add one:
+The assistant is part of [Etesian Messaging](https://github.com/Etesian-design/messaging): its backends, their keys,
+the models and the chats are there, and Glance asks through it. With Messaging installed (signed with the same key
+as Glance) and a backend added in its Settings → AI assistants:
 
-- **Ask**: the search results include *Ask <backend>*. It starts a chat with what you typed. Chats open where you
-  left them, so you can carry on any of them.
-- **Ask as you type** (off by default): a short answer appears in the Ask row while you type a question (three words,
-  or ending in "?"). Tapping the row keeps that exchange as a chat.
-- **Chats in search**: your earlier chats show up in search, with the matching part of each. Chats are kept only on
-  the phone.
+- **Ask**: the search results include *Ask <backend>*. It starts a chat in Messaging with what you typed.
+- **Ask as you type** (off by default, in Glance's settings): a short answer appears in the Ask row while you type a
+  question (three words, or ending in "?"). Tapping the row keeps that exchange as a chat in Messaging.
+- **Chats in search** (in Glance's settings): your earlier chats show up in search, with the matching part of each.
+  A tap opens the chat in Messaging at that message.
 
-Backends: OpenAI, Anthropic (Claude), Nous Portal (Hermes models), OpenRouter, Ollama, Open WebUI (with its
-workspace models, tools and knowledge), and any OpenAI-compatible server (llama.cpp server, vLLM, LM Studio…). You
-can set up several and pick one as the default. Each chat can use a different backend and model. API keys are kept
-encrypted with a key held in the Android Keystore.
+The assistant can in turn search the phone through Glance: apps, contacts, notifications, settings, files and news,
+only the sections switched on in Glance's settings.
 
-On Etesian, these settings can come from Etesian Settings instead ([docs/ai-settings-contract.md](docs/ai-settings-contract.md)).
+Without Etesian Messaging, Glance has no AI rows or results and sends nothing to any AI service.
+
+Glance kept the assistant itself in earlier versions. Messaging brings over the chats, backends and keys from
+then by itself, once ([docs/ai-chats-contract.md](docs/ai-chats-contract.md)); models downloaded to the phone are
+downloaded again in Messaging.
 
 ## News
 
