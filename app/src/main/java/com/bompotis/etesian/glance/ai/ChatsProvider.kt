@@ -11,13 +11,15 @@ import android.os.Bundle
 /**
  * The chats for another screen: Messaging shows them beside the texts (docs/ai-chats-contract.md). Glance keeps
  * everything (backends, keys, tools, models, the chats themselves) and runs every turn ([ChatEngine]); the other app
- * reads chats and messages here, and sends, stops and answers Allow/Deny through [call]. Keys never leave Glance.
- * Only apps holding the AI_CHATS permission (signature|preinstalled: the ROM's own) get in.
+ * reads chats and messages here, and sends, stops and answers Allow/Deny through [call]. Keys leave Glance only through
+ * the export for Messaging ([ChatExport]). Only apps holding the AI_CHATS permission get in (signature|preinstalled: apps
+ * signed as Glance is, and the ROM's own).
  */
 class ChatsProvider : ContentProvider() {
 
     companion object {
         const val AUTHORITY = "com.bompotis.etesian.glance.ai.chats"
+        const val PERMISSION = "com.bompotis.etesian.glance.permission.AI_CHATS"
         val CHATS: Uri = Uri.parse("content://$AUTHORITY/chats")
         val BACKENDS: Uri = Uri.parse("content://$AUTHORITY/backends")
         fun chat(id: Long): Uri = Uri.withAppendedPath(CHATS, id.toString())
@@ -123,9 +125,38 @@ class ChatsProvider : ContentProvider() {
                     .onSuccess { ms -> out.putStringArray("ids", ms.map { it.id }.toTypedArray()); out.putStringArray("names", ms.map { it.name }.toTypedArray()) }
                     .onFailure { out.putString("error", it.message ?: "The models could not be listed") }
             }
+            // Once, for Etesian Messaging when the assistant moves there (ChatExport): the settings with their keys (the
+            // chats are read through openFile). Keys leave Glance only here, and only to a caller holding AI_CHATS
+            // (checked again: a call passes no read or write check of its own). Nothing is changed or deleted.
+            ChatExport.CONFIG -> {
+                ctx.enforceCallingPermission(PERMISSION, "Glance's AI settings")
+                out.putString("config", ChatExport.config(config()))
+            }
             else -> return null
         }
         return out
+    }
+
+    /**
+     * The chats for Etesian Messaging's one-time import (`content://<authority>/export_chats`, read-only): one chat a
+     * line ([ChatExport.chat]), oldest first, through a pipe: chats can be larger than a binder call carries. A reliable
+     * pipe: the reader learns at the end whether every chat was written.
+     */
+    override fun openFile(uri: Uri, mode: String): android.os.ParcelFileDescriptor {
+        val ctx = context ?: throw java.io.FileNotFoundException()
+        ctx.enforceCallingPermission(PERMISSION, "Glance's AI chats")
+        if (uri.pathSegments != listOf(ChatExport.CHATS) || mode != "r") throw java.io.FileNotFoundException("No such file: $uri ($mode)")
+        val pipe = android.os.ParcelFileDescriptor.createReliablePipe()
+        val store = store()
+        Thread({
+            val end = pipe[1]
+            runCatching {
+                android.os.ParcelFileDescriptor.AutoCloseOutputStream(end).bufferedWriter(Charsets.UTF_8).use { w ->
+                    store.chats(Int.MAX_VALUE).sortedBy { it.id }.forEach { c -> w.write(ChatExport.chat(c, store.messages(c.id))); w.write("\n") }
+                }
+            }.onFailure { runCatching { end.closeWithError(it.message ?: "The chats could not be written") } }
+        }, "glance-chat-export").start()
+        return pipe[0]
     }
 
     override fun getType(uri: Uri): String? = null
