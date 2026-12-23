@@ -27,7 +27,7 @@ object Searcher {
     /** The network's own threads: a slow connection never queues the phone's searches behind its requests. */
     private val netPool = Executors.newFixedThreadPool(3)
 
-    val all: List<Source> = listOf(AppsSource, ShortcutsSource, ContactsSource, SmsSource, NotificationsSource,
+    val all: List<Source> = listOf(AppsSource, ShortcutsSource, ContactsSource, MessagesSource, NotificationsSource,
         SettingsSource, FilesSource, NewsSource, com.bompotis.etesian.glance.ai.ChatsSource,
         com.bompotis.etesian.glance.ai.AskSource, WebSource)
 

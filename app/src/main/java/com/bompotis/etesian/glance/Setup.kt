@@ -13,19 +13,20 @@ import com.bompotis.etesian.glance.notifications.NotificationHistory
 import com.bompotis.etesian.glance.search.Access
 import com.bompotis.etesian.glance.search.Kind
 
-/** What search could also cover with the user's permission, and how to ask for it. */
+/**
+ * What search could also cover with the user's permission, and how to ask for it. Text messages are not here: they
+ * come from Etesian Messaging when it is installed (search/Messaging), with nothing to allow.
+ */
 object Setup {
 
     enum class Need(val kind: Kind, val label: Int) {
         CONTACTS(Kind.CONTACT, R.string.need_contacts),
-        SMS(Kind.MESSAGE, R.string.need_sms),
         NOTIFICATIONS(Kind.NOTIFICATION, R.string.need_notifications),
         FILES(Kind.FILE, R.string.need_files),
     }
 
     fun allowed(ctx: Context, n: Need): Boolean = when (n) {
         Need.CONTACTS -> ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-        Need.SMS -> ctx.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
         Need.NOTIFICATIONS -> Access.notificationsAllowed(ctx)
         Need.FILES -> Access.filesAllowed(ctx)
     }
@@ -36,7 +37,6 @@ object Setup {
     fun request(a: Activity, n: Need) {
         when (n) {
             Need.CONTACTS -> a.requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 1)
-            Need.SMS -> a.requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.READ_CONTACTS), 2)
             Need.NOTIFICATIONS -> if (!grantNotificationsSelf(a)) a.startActivity(
                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                     .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,

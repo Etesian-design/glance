@@ -31,7 +31,8 @@
     <string name="setup_title">Search more of your phone</string>
     <string name="setup_text">Glance can also find your contacts, messages, notifications and files. Nothing leaves the phone.</string>
     <string name="need_contacts">Contacts</string>
-    <string name="need_sms">Text messages</string>
+    <string name="source_messages">Text messages</string>
+    <string name="messages_need_messaging">Searched when Etesian Messaging is installed</string>
     <string name="need_notifications">Notifications and chats</string>
     <string name="need_files">Files</string>
     <string name="not_allowed">Not allowed yet; switch on to allow it</string>

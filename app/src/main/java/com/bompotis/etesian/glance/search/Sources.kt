@@ -11,7 +11,6 @@ import android.os.UserManager
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
-import android.provider.Telephony
 import com.bompotis.etesian.glance.Prefs
 import com.bompotis.etesian.glance.news.FeedsClient
 import com.bompotis.etesian.glance.news.NewsStore
@@ -111,47 +110,13 @@ object ContactsSource : Source {
     }.getOrNull().orEmpty()
 }
 
-/** Text messages (SMS), by their text or the number they came from. */
-object SmsSource : Source {
+/** Text messages, by their text or who they are with: read through Etesian Messaging ([Messaging]), when it is installed. */
+object MessagesSource : Source {
     override val kind = Kind.MESSAGE
-    override fun available(ctx: Context) = ctx.granted(Manifest.permission.READ_SMS) && Prefs.source(ctx, kind)
+    override fun available(ctx: Context) = Prefs.source(ctx, kind) && Messaging.available(ctx)
 
-    override fun search(ctx: Context, query: String, limit: Int): List<Result> {
-        val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (words.isEmpty() || query.trim().length < 2) return emptyList()
-        val where = words.joinToString(" AND ") { "(${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.ADDRESS} LIKE ?)" }
-        val args = words.flatMap { listOf("%$it%", "%$it%") }.toTypedArray()
-        val names = HashMap<String, String>()
-        return runCatching {
-            ctx.contentResolver.query(Telephony.Sms.CONTENT_URI,
-                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.THREAD_ID),
-                where, args, "${Telephony.Sms.DATE} DESC LIMIT $limit")?.use { c ->
-                buildList {
-                    while (c.moveToNext()) {
-                        val address = c.getString(0).orEmpty()
-                        val who = names.getOrPut(address) { contactName(ctx, address) ?: address }
-                        // The conversation with that number (AOSP Messaging doesn't open content://mms-sms threads).
-                        val thread = Uri.fromParts("smsto", address, null)
-                        add(Result(Kind.MESSAGE, who, c.getString(1).orEmpty().take(140), pkg = defaultSmsApp(ctx),
-                            time = c.getLong(2), score = Match.CONTAINS,
-                            open = Open.intent(ctx, Intent(Intent.ACTION_SENDTO, thread)),
-                            key = "msg:$who:${c.getString(1)?.take(60)}"))
-                    }
-                }
-            }
-        }.getOrNull().orEmpty()
-    }
-
-    private fun defaultSmsApp(ctx: Context) = Telephony.Sms.getDefaultSmsPackage(ctx).orEmpty()
-
-    private fun contactName(ctx: Context, number: String): String? {
-        if (!ctx.granted(Manifest.permission.READ_CONTACTS) || number.isBlank()) return null
-        return runCatching {
-            ctx.contentResolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
-                arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull()
-    }
+    override fun search(ctx: Context, query: String, limit: Int): List<Result> =
+        Messaging.results(Messaging.phone(ctx), query, limit) { uri, pkg -> Messaging.open(ctx, uri, pkg) }
 }
 
 /** Every notification of the last 30 days, and every message in chat notifications (WhatsApp, Signal...). */

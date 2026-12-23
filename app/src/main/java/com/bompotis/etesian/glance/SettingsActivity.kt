@@ -47,6 +47,7 @@ import com.bompotis.etesian.glance.news.Subscription
 import com.bompotis.etesian.glance.news.Subscriptions
 import com.bompotis.etesian.glance.notifications.NotificationHistory
 import com.bompotis.etesian.glance.search.Kind
+import com.bompotis.etesian.glance.search.Messaging
 import com.bompotis.etesian.glance.search.ShortcutsSource
 import com.bompotis.etesian.glance.settings.Kit
 import java.util.concurrent.Executors
@@ -223,7 +224,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun searchCovers(): String {
         val c = this
         val on = listOf(s(R.string.source_apps)) + Setup.Need.entries.filter { Prefs.source(c, it.kind) && Setup.allowed(c, it) }.map { s(it.label) } +
-            listOfNotNull(s(R.string.source_settings).takeIf { Prefs.source(c, Kind.SETTING) }, s(R.string.source_news).takeIf { Prefs.source(c, Kind.NEWS) })
+            listOfNotNull(s(R.string.source_messages).takeIf { Prefs.source(c, Kind.MESSAGE) && Messaging.available(c) },
+                s(R.string.source_settings).takeIf { Prefs.source(c, Kind.SETTING) }, s(R.string.source_news).takeIf { Prefs.source(c, Kind.NEWS) })
         return on.joinToString(", ")
     }
 
@@ -239,6 +241,10 @@ class SettingsActivity : AppCompatActivity() {
                 Prefs.setSource(c, n.kind, on)
                 if (on && !Setup.allowed(c, n)) Setup.request(c, n)
             })
+            // Text messages keep their place after Contacts: a switch with Etesian Messaging, else one line saying so.
+            if (n == Setup.Need.CONTACTS) addView(
+                if (Messaging.available(c)) Kit.switch(c, s(R.string.source_messages), null, Prefs.source(c, Kind.MESSAGE)) { Prefs.setSource(c, Kind.MESSAGE, it) }
+                else Kit.row(c, s(R.string.source_messages), s(R.string.messages_need_messaging), chevron = false) {}.apply { isClickable = false })
         }
         addView(Kit.switch(c, s(R.string.source_settings), null, Prefs.source(c, Kind.SETTING)) { Prefs.setSource(c, Kind.SETTING, it) })
         addView(Kit.row(c, s(R.string.source_shortcuts),

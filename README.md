@@ -12,7 +12,7 @@ Type a few letters and Glance looks everywhere at once, best matches first:
 | Applications | every app, in every profile | — |
 | Shortcuts | what apps publish: a chat with someone, a new event… `wa ma` finds Maria in WhatsApp | the platform key (Etesian) |
 | Contacts | by name, nickname or number | Contacts |
-| Messages | text messages, and every message in chat notifications (WhatsApp, Signal…) | SMS, notification access |
+| Messages | text messages, and every message in chat notifications (WhatsApp, Signal…) | Etesian Messaging (texts), notification access |
 | Notifications | all notifications of the last 30 days, kept after they are dismissed | notification access |
 | Settings | the Settings pages people look for (Wi-Fi, Battery, Developer options…) | — |
 | Files | by name | all files access |
