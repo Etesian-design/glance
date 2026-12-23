@@ -28,8 +28,7 @@ object Searcher {
     private val netPool = Executors.newFixedThreadPool(3)
 
     val all: List<Source> = listOf(AppsSource, ShortcutsSource, ContactsSource, MessagesSource, NotificationsSource,
-        SettingsSource, FilesSource, NewsSource, com.bompotis.etesian.glance.ai.ChatsSource,
-        com.bompotis.etesian.glance.ai.AskSource, WebSource)
+        SettingsSource, FilesSource, NewsSource, ChatsSource, AskSource, WebSource)
 
     /**
      * The sections for [query]. [onUpdate] gets them again each time another source answers (on this thread);

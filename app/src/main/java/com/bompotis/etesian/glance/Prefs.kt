@@ -37,6 +37,16 @@ object Prefs {
         of(ctx).getStringSet(TOPICS, DEFAULT_TOPICS)!!.filter { it in GoogleNews.TOPICS }.toSet()
     /** The Google News edition ("hl=en-GB&gl=GB&ceid=GB:en"): the phone's language and country unless picked. */
     fun edition(ctx: Context) = of(ctx).getString(EDITION, null)?.takeIf { it.isNotBlank() } ?: GoogleNews.edition()
+    // The assistant's two switches that are Glance's own. They stay where Glance kept them while the assistant itself
+    // was here (the file "glance_ai"), so what the user chose then still holds.
+    private fun ai(ctx: Context): SharedPreferences = ctx.getSharedPreferences("glance_ai", Context.MODE_PRIVATE)
+    /** A short answer shows in the Ask row while typing (off by default: it sends what is typed). */
+    fun askAsYouType(ctx: Context) = ai(ctx).getBoolean("ask_as_you_type", false)
+    fun setAskAsYouType(ctx: Context, on: Boolean) = ai(ctx).edit().putBoolean("ask_as_you_type", on).apply()
+    /** Search looks through earlier chats with the assistant (Messaging keeps them; they stay on the phone). */
+    fun chatsInSearch(ctx: Context) = ai(ctx).getBoolean("chats_in_search", true)
+    fun setChatsInSearch(ctx: Context, on: Boolean) = ai(ctx).edit().putBoolean("chats_in_search", on).apply()
+
     fun webSuggestions(ctx: Context) = of(ctx).getBoolean(WEB_SUGGESTIONS, false)
     fun searchEngine(ctx: Context) = of(ctx).getString(SEARCH_ENGINE, DUCKDUCKGO)!!.takeIf { "%s" in it } ?: DUCKDUCKGO
     /** Stories open in Glance's reader (else straight in the browser). */

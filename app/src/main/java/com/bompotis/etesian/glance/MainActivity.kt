@@ -25,6 +25,10 @@ import com.bompotis.etesian.glance.desktop.SearchDropdown
 import com.bompotis.etesian.glance.news.NewsStore
 import com.bompotis.etesian.glance.news.Section
 import com.bompotis.etesian.glance.news.Story
+import com.bompotis.etesian.glance.search.AskSource
+import com.bompotis.etesian.glance.search.Assistant
+import com.bompotis.etesian.glance.search.Kind
+import com.bompotis.etesian.glance.search.Messaging
 import com.bompotis.etesian.glance.search.Open
 import com.bompotis.etesian.glance.search.Searcher
 import java.util.concurrent.Executors
@@ -342,15 +346,16 @@ class MainActivity : Activity() {
         NewsStore.unlisten(newsChanged)
         contentResolver.unregisterContentObserver(cardsChanged)
         // Nothing is asked while Glance is away.
-        main.removeCallbacks(askRunnable); asking?.cancel()
+        main.removeCallbacks(askRunnable); stopAsking()
     }
 
     // ── Ask as you type ─────────────────────────────────────────────────────────────────────────────────────────────
-    // On (Settings → AI) and a question typed (3 words, or ending in "?"): after a pause the default backend answers
-    // under the Ask row as it streams. A new letter cancels it. Tapping Ask keeps that exchange as a chat.
+    // On (Settings → Ask as you type) and a question typed (3 words, or ending in "?"): after a pause the assistant in
+    // Etesian Messaging answers under the Ask row as it streams (search/Assistant). A new letter cancels it. Tapping
+    // Ask keeps that exchange as a chat in Messaging and opens it.
 
-    private val asker = Executors.newSingleThreadExecutor()
-    private var asking: com.bompotis.etesian.glance.ai.Call? = null
+    private val asker = Executors.newCachedThreadPool()
+    private var asking: Assistant.Asking? = null
     private var askQuery = ""
     private var askAnswer = ""
     private var askDone = false
@@ -358,29 +363,30 @@ class MainActivity : Activity() {
     private var askModel = ""
     private val askRunnable = Runnable { askNow() }
 
+    /** Stops the answer being read; Messaging is told off the main thread. */
+    private fun stopAsking() { asking?.let { a -> asker.execute { a.cancel() } }; asking = null }
+
     private fun askLater() {
         main.removeCallbacks(askRunnable)
-        asking?.cancel(); asking = null
+        stopAsking()
         askAnswer = ""; askDone = false; askQuery = ""
         adapter.preview = null
-        if (com.bompotis.etesian.glance.ai.AskSource.worthAsking(query)) main.postDelayed(askRunnable, ASK_PAUSE_MS)
+        if (AskSource.worthAsking(query)) main.postDelayed(askRunnable, ASK_PAUSE_MS)
     }
 
     private fun askNow() {
         val q = query
-        val call = com.bompotis.etesian.glance.ai.Call().also { asking = it }
+        val call = Assistant.Asking().also { asking = it }
         askQuery = q
         asker.execute {
-            val config = com.bompotis.etesian.glance.ai.Ai.config(this)
+            val phone = Assistant.phone(this)
             // never a model on the phone while typing: loading it takes seconds and the battery
-            val b = config.default()?.takeIf { config.askAsYouType() && it.preset.style != com.bompotis.etesian.glance.ai.ApiStyle.ON_DEVICE }
-                ?.let { config.withKey(it) }
-            if (b == null || call.cancelled) { main.post { if (asking === call) asking = null }; return@execute }
+            val e = if (Prefs.askAsYouType(this) && Assistant.available(this)) Assistant.enabled(phone)?.takeIf { !it.onPhone } else null
+            if (e == null || call.cancelled) { main.post { if (asking === call) asking = null }; return@execute }
             val text = StringBuilder()
-            main.post { if (asking === call) { askBackend = b.id; askModel = b.model; adapter.preview = "" } }
+            main.post { if (asking === call) { askBackend = e.backend; askModel = e.model; adapter.preview = "" } }
             val r = runCatching {
-                com.bompotis.etesian.glance.ai.Client.chat(b, listOf(com.bompotis.etesian.glance.ai.Message(
-                    com.bompotis.etesian.glance.ai.Message.USER, q)), call = call) { piece ->
+                Assistant.answer(phone, q, call) { piece ->
                     text.append(piece); val now = text.toString()
                     main.post { if (asking === call) { askAnswer = now; adapter.preview = now } }
                 }
@@ -396,18 +402,17 @@ class MainActivity : Activity() {
 
     /** A result tapped (or Enter): Ask keeps the answer already shown as a chat instead of asking again. */
     fun openResult(r: com.bompotis.etesian.glance.search.Result) {
-        if (r.kind == com.bompotis.etesian.glance.search.Kind.ASK && askDone && askQuery == query && askAnswer.isNotEmpty()) {
+        if (r.kind == Kind.ASK && askDone && askQuery == query && askAnswer.isNotEmpty()) {
             val q = askQuery; val a = askAnswer; val b = askBackend; val m = askModel
             asker.execute {
-                val store = com.bompotis.etesian.glance.ai.ChatStore.of(this)
-                val id = store.create(q, b, m)
-                store.add(id, com.bompotis.etesian.glance.ai.Message(com.bompotis.etesian.glance.ai.Message.USER, q))
-                store.add(id, com.bompotis.etesian.glance.ai.Message(com.bompotis.etesian.glance.ai.Message.ASSISTANT, a))
-                main.post { open(com.bompotis.etesian.glance.ai.ChatActivity.open(this, id)) }
+                val saved = Assistant.save(Assistant.phone(this), q, a, b, m)
+                val chat = saved?.let { (uri, pkg) -> Messaging.open(this, uri, pkg) }
+                // not kept (Messaging went away meanwhile): the row's own tap, which asks in a new chat
+                main.post { open(chat ?: r.open) }
             }
             return
         }
-        if (r.kind == com.bompotis.etesian.glance.search.Kind.ASK) { main.removeCallbacks(askRunnable); asking?.cancel() }
+        if (r.kind == Kind.ASK) { main.removeCallbacks(askRunnable); stopAsking() }
         open(r.open)
     }
 

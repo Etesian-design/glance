@@ -80,27 +80,31 @@ object Messaging {
             runCatching { phone(ctx).let { pick(it.providers(), it.defaultSmsApp()) } }.getOrNull() != null
 
     fun phone(ctx: Context): Phone = object : Phone {
-        override fun providers(): List<Provider> = AUTHORITIES.mapNotNull { authority ->
-            val info = ctx.packageManager.resolveContentProvider(authority, 0) ?: return@mapNotNull null
-            val system = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            Provider(authority, info.packageName, system ||
-                ctx.packageManager.checkSignatures(ctx.packageName, info.packageName) == PackageManager.SIGNATURE_MATCH)
-        }
+        override fun providers() = providers(ctx, AUTHORITIES)
 
         override fun defaultSmsApp(): String? = runCatching { Telephony.Sms.getDefaultSmsPackage(ctx) }.getOrNull()
 
         override fun search(authority: String, query: String, limit: Int): List<Map<String, Any?>>? {
             val uri = Uri.Builder().scheme("content").authority(authority).appendPath("search")
                 .appendQueryParameter("q", query).appendQueryParameter("limit", limit.toString()).build()
-            return ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                buildList {
-                    while (c.moveToNext()) add(HashMap<String, Any?>().apply {
-                        for (i in 0 until c.columnCount) put(c.getColumnName(i),
-                            if (c.getType(i) == android.database.Cursor.FIELD_TYPE_INTEGER) c.getLong(i) else c.getString(i))
-                    })
-                }
-            }
+            return ctx.contentResolver.query(uri, null, null, null, null)?.use { rows(it) }
         }
+    }
+
+    /** The Messaging apps that offer one of [authorities] (its search, its agents API), with whether each is trusted. */
+    fun providers(ctx: Context, authorities: List<String>): List<Provider> = authorities.mapNotNull { authority ->
+        val info = ctx.packageManager.resolveContentProvider(authority, 0) ?: return@mapNotNull null
+        val system = (info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        Provider(authority, info.packageName, system ||
+            ctx.packageManager.checkSignatures(ctx.packageName, info.packageName) == PackageManager.SIGNATURE_MATCH)
+    }
+
+    /** A cursor's rows by column name: whole numbers as Long, the rest as text. */
+    fun rows(c: android.database.Cursor): List<Map<String, Any?>> = buildList {
+        while (c.moveToNext()) add(HashMap<String, Any?>().apply {
+            for (i in 0 until c.columnCount) put(c.getColumnName(i),
+                if (c.getType(i) == android.database.Cursor.FIELD_TYPE_INTEGER) c.getLong(i) else c.getString(i))
+        })
     }
 
     /**

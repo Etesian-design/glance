@@ -17,7 +17,8 @@ import com.bompotis.etesian.glance.search.Searcher
  * - `news`: the ranked stories (section, title, source, link, time, topic, summary, image, outlets, open);
  *   changes are announced on [NEWS].
  * - call `search` (arg: the query; extras "perSection"): "sections", each with "kind", "title" and "results"
- *   (Result.toBundle). Kinds CHAT (earlier AI chats) and ASK (ask the AI backend) come with WEB unless "ai" is true;
+ *   (Result.toBundle). Kinds CHAT (earlier chats with the assistant) and ASK (ask it), both through Etesian Messaging and only with it
+ *   installed, come with WEB unless "ai" is true;
  *   unknown kinds are plain strings to a launcher, shown with Glance's icon; `refresh` (arg "force"); `fewer` (arg: a story's link); `state`.
  * A story's or result's "open" is an intent URI for Glance's [Open] activity, to start as is.
  */
@@ -31,8 +32,7 @@ class GlanceProvider : ContentProvider() {
         val COLUMNS = arrayOf("section", "title", "source", "link", "time", "topic", "summary", "image", "outlets", "open")
     }
 
-    // the process starts here: requests made away from a screen (Messaging's chats) reach Cloud Companion with it
-    override fun onCreate(): Boolean { context?.let { com.bompotis.etesian.glance.ai.CloudCompanion.init(it) }; return true }
+    override fun onCreate() = true
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?,
                        sortOrder: String?): Cursor? {

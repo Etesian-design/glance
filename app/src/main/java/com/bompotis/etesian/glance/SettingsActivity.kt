@@ -14,22 +14,6 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import com.bompotis.etesian.glance.ai.Ai
-import com.bompotis.etesian.glance.ai.Auth
-import com.bompotis.etesian.glance.ai.Backend
-import com.bompotis.etesian.glance.ai.ChatActivity
-import com.bompotis.etesian.glance.ai.Client
-import com.bompotis.etesian.glance.ai.GlanceAiConfig
-import com.bompotis.etesian.glance.ai.Mcp
-import com.bompotis.etesian.glance.ai.McpServer
-import com.bompotis.etesian.glance.ai.Providers
-import com.bompotis.etesian.glance.ai.ApiStyle
-import com.bompotis.etesian.glance.ai.CloudCompanion
-import com.bompotis.etesian.glance.ai.Local
-import com.bompotis.etesian.glance.ai.LocalCatalogue
-import com.bompotis.etesian.glance.ai.ModelJob
-import com.bompotis.etesian.glance.ai.ModelStore
-import com.bompotis.etesian.glance.ai.Message
 import com.bompotis.etesian.glance.cards.CardKind
 import com.bompotis.etesian.glance.cards.CardsStore
 import com.bompotis.etesian.glance.cards.Follow
@@ -46,6 +30,7 @@ import com.bompotis.etesian.glance.news.Opml
 import com.bompotis.etesian.glance.news.Subscription
 import com.bompotis.etesian.glance.news.Subscriptions
 import com.bompotis.etesian.glance.notifications.NotificationHistory
+import com.bompotis.etesian.glance.search.Assistant
 import com.bompotis.etesian.glance.search.Kind
 import com.bompotis.etesian.glance.search.Messaging
 import com.bompotis.etesian.glance.search.ShortcutsSource
@@ -57,7 +42,7 @@ import java.util.concurrent.Executors
  *
  *  Glance ─ On the News screen: Cards › (Teams, Stocks and indices, Exchange rates), News sources ›, Reading ›
  *         ├ Search: What search looks through ›, Search engine, Web suggestions, Clear notification history
- *         └ AI: Assistants › (backends ›, ask as you type, chats in search, chats)
+ *         └ AI: ask as you type, chats in search, AI assistants (opens Etesian Messaging's settings); one line without Messaging
  *
  * Every news source has the same place and the same kind of page (Google News, Yahoo News, Etesian Feeds, Web feeds),
  * none on the front page. Pages slide in from the right; Back on the bottom bar goes back a page. The launcher opens a
@@ -72,8 +57,6 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Local.init(this)
-        ModelJob.listen(modelsChanged)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.color(this@SettingsActivity, Ui.BACKGROUND)) }
         frame = FrameLayout(this)
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -94,7 +77,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putStringArrayList("stack", stack) }
 
     // As it is now: the user may come back from a system page (a permission), or from the Feeds app.
-    override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app", "ai")) reload() }
+    override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app")) reload() }
 
     override fun onPause() {
         super.onPause()
@@ -105,7 +88,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(code, perms, res); reload()
     }
 
-    override fun onDestroy() { super.onDestroy(); ModelJob.unlisten(modelsChanged); main.removeCallbacksAndMessages(null); io.shutdown() }
+    override fun onDestroy() { super.onDestroy(); main.removeCallbacksAndMessages(null); io.shutdown() }
 
     private fun open(page: String) { stack += page; show() }
 
@@ -170,13 +153,7 @@ class SettingsActivity : AppCompatActivity() {
         "web_feeds" -> webFeeds()
         "keywords" -> keywords()
         "reading" -> reading()
-        "ai" -> ai()
-        "ai_add" -> aiAdd()
-        else -> when {
-            id.startsWith("ai_backend:") -> aiBackend(id.removePrefix("ai_backend:"))
-            id.startsWith("ai_mcp:") -> aiMcp(id.removePrefix("ai_mcp:"))
-            else -> mainPage()
-        }
+        else -> mainPage()
     }
 
     // ── Glance ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -208,9 +185,18 @@ class SettingsActivity : AppCompatActivity() {
             }))
         })
 
+        // The assistant is Etesian Messaging's (search/Assistant): Glance keeps its own two switches, and points at
+        // Messaging for the rest. Without Messaging, one line says so.
         addView(Kit.header(c, s(R.string.ai)))
-        val backends = Ai.config(c).backends()
-        addView(Kit.row(c, s(R.string.ai_assistants), if (backends.isEmpty()) s(R.string.ai_off_summary) else backends.joinToString(", ") { it.label }) { open("ai") })
+        val messaging = Assistant.pkg(c)
+        if (messaging == null) addView(Kit.note(c, s(R.string.ai_in_messaging)))
+        else {
+            addView(Kit.switch(c, s(R.string.ai_ask_as_you_type), s(R.string.ai_ask_as_you_type_summary), Prefs.askAsYouType(c)) { Prefs.setAskAsYouType(c, it) })
+            addView(Kit.switch(c, s(R.string.ai_chats_in_search), s(R.string.ai_chats_in_search_summary), Prefs.chatsInSearch(c)) { Prefs.setChatsInSearch(c, it) })
+            addView(Kit.row(c, s(R.string.ai_assistants), s(R.string.ai_assistants_summary)) {
+                runCatching { startActivity(Assistant.settingsIntent(messaging)) }.onFailure { toast(s(R.string.ai_settings_unavailable)) }
+            })
+        }
     }
 
     private fun sourcesOn(): List<String> {
@@ -251,351 +237,6 @@ class SettingsActivity : AppCompatActivity() {
             s(if (ShortcutsSource.available(c)) R.string.shortcuts_on else R.string.shortcuts_off), chevron = false) {}.apply { isClickable = false })
         addView(Kit.header(c, s(R.string.news)))
         addView(Kit.switch(c, s(R.string.source_news), s(R.string.source_news_summary), Prefs.source(c, Kind.NEWS)) { Prefs.setSource(c, Kind.NEWS, it) })
-    }
-
-    // ── AI ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-    // Glance's own AI settings, or Etesian Settings' shown read-only (ai/AiConfig.kt, docs/ai-settings-contract.md).
-
-    private fun ai() = scroll(s(R.string.ai)) {
-        val c = this@SettingsActivity
-        val config = Ai.config(c)
-        val own = config as? GlanceAiConfig
-        addView(Kit.note(c, s(if (own == null) R.string.ai_managed else R.string.ai_note)))
-        addView(Kit.header(c, s(R.string.ai_backends)))
-        val all = config.backends()
-        if (all.isEmpty()) addView(Kit.note(c, s(R.string.ai_no_backends)))
-        val def = config.default()?.id
-        all.forEach { b ->
-            val model = LocalCatalogue.of(b.model)?.name ?: b.model
-            val sum = listOfNotNull(Providers.of(b.provider).name, model.ifEmpty { null }, s(R.string.ai_default).takeIf { b.id == def }).joinToString(" · ")
-            addView(Kit.row(c, b.label, sum) { open("ai_backend:${b.id}") })
-        }
-        if (own != null) addView(Kit.row(c, s(R.string.ai_add), s(R.string.ai_add_summary)) { open("ai_add") })
-        addView(Kit.header(c, s(R.string.ai_mcp)))
-        val servers = config.mcpServers()
-        addView(Kit.note(c, s(if (servers.isEmpty()) R.string.ai_mcp_none else R.string.ai_mcp_note)))
-        servers.forEach { m -> addView(Kit.row(c, m.label, if (m.enabled) m.url else s(R.string.ai_mcp_off) + " · " + m.url) { open("ai_mcp:${m.id}") }) }
-        if (own != null) addView(Kit.row(c, s(R.string.ai_mcp_add), s(R.string.ai_mcp_add_summary)) {
-            val m = McpServer(Ai.newId(), s(R.string.ai_mcp_new), "")
-            own.saveMcp(m); open("ai_mcp:${m.id}")
-        })
-        addView(Kit.header(c, s(R.string.search)))
-        addView(Kit.switch(c, s(R.string.ai_ask_as_you_type), s(R.string.ai_ask_as_you_type_summary), config.askAsYouType(), enabled = own != null) {
-            own?.setAskAsYouType(it) })
-        addView(Kit.switch(c, s(R.string.ai_chats_in_search), s(R.string.ai_chats_in_search_summary), config.chatsInSearch(), enabled = own != null) {
-            own?.setChatsInSearch(it) })
-        addView(Kit.header(c, s(R.string.ai_chats)))
-        addView(Kit.row(c, s(R.string.ai_chats), s(R.string.ai_chats_summary)) { startActivity(ChatActivity.list(c)) })
-    }
-
-    /** Every preset: picking one sets up a backend with its defaults and opens it. */
-    private fun aiAdd() = scroll(s(R.string.ai_add)) {
-        val c = this@SettingsActivity
-        val own = Ai.config(c) as? GlanceAiConfig ?: return@scroll
-        Providers.all.forEach { p ->
-            val local = p.style == ApiStyle.ON_DEVICE
-            if (local && !Local.available()) {
-                addView(Kit.row(c, p.name, s(R.string.ai_local_unavailable), chevron = false) {}.apply { isEnabled = false; alpha = 0.5f })
-                return@forEach
-            }
-            addView(Kit.row(c, p.name, p.notes) {
-                // a model on the phone takes tools only once a model that can is chosen
-                val b = Backend(Ai.newId(), p.id, p.name, if (p.ownServer || local) "" else p.defaultUrl, "", tools = !local)
-                own.save(b)
-                if (own.backends().size == 1) own.setDefault(b.id)
-                stack.removeAt(stack.size - 1); open("ai_backend:${b.id}")
-            })
-        }
-    }
-
-    private fun aiBackend(id: String) = scroll(Ai.config(this).backend(id)?.label ?: s(R.string.ai)) {
-        val c = this@SettingsActivity
-        val config = Ai.config(c)
-        val own = config as? GlanceAiConfig
-        val b = config.backend(id) ?: return@scroll
-        val p = b.preset
-        fun edit(f: (Backend) -> Backend) { own?.backend(id)?.let { own.save(f(it)) } }
-        addView(Kit.note(c, p.name + (if (p.notes.isEmpty()) "" else " · " + p.notes)))
-        if (p.style == ApiStyle.ON_DEVICE) { localBackend(b, own, ::edit); return@scroll }
-        if (p.id == Providers.CLOUD_COMPANION) cloudCompanion(b, own)
-        // saved as typed: leaving the page without the keyboard's Done keeps what was typed
-        fun field(label: Int, value: String, hint: String = s(label), set: (String) -> Unit) {
-            addView(Kit.header(c, s(label)))
-            addView(Kit.boxed(c, Kit.field(c, hint, value, changed = { set(it.trim()) }).apply { isEnabled = own != null }))
-        }
-        field(R.string.ai_label, b.label) { v -> if (v.isNotEmpty()) edit { it.copy(label = v) } }
-        // a server of the user's own starts empty: the preset's address is only an example (a hint)
-        val paired = CloudCompanion.viaBridge(b)
-        if (paired) { addView(Kit.header(c, s(R.string.ai_url))); addView(Kit.note(c, s(R.string.ai_cc_via_pairing))) }
-        else field(R.string.ai_url, b.baseUrl, hint = p.defaultUrl) { v -> edit { it.copy(baseUrl = v) } }
-        if (p.auth != Auth.NONE && own != null && !paired) {
-            addView(Kit.header(c, s(R.string.ai_key)))
-            addView(Kit.boxed(c, Kit.field(c, s(R.string.ai_key), changed = { v -> if (v.isNotBlank()) own.save(own.backend(id)!!, v.trim()) }).apply {
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            }))
-            if (own.key(id).isNotEmpty()) addView(Kit.note(c, s(R.string.ai_key_kept)))
-        }
-        val modelField = Kit.field(c, s(R.string.ai_model), b.model, changed = { v -> edit { it.copy(model = v.trim()) } }).apply { isEnabled = own != null }
-        addView(Kit.header(c, s(R.string.ai_model)))
-        addView(Kit.boxed(c, modelField))
-        addView(Kit.row(c, s(R.string.ai_load_models), null, chevron = false) {
-            toast(s(R.string.ai_loading_models))
-            val withKey = config.withKey(config.backend(id) ?: return@row)
-            io.execute {
-                val r = runCatching { Client.models(withKey) }
-                main.post {
-                    r.onFailure { toast(it.message.orEmpty()) }.onSuccess { ms ->
-                        if (ms.isEmpty()) { toast(s(R.string.ai_no_models)); return@onSuccess }
-                        val shown = ms.map { if (it.name == it.id) CloudCompanion.modelName(withKey, it.id) else it.name }
-                        Kit.Sheet.choose(c, s(R.string.ai_model), shown, ms.indexOfFirst { it.id == modelField.text.toString() },
-                            ms.mapIndexed { i, m -> if (shown[i] == m.id) null else m.id }) { i -> if (own != null) { edit { it.copy(model = ms[i].id) }; reload() } }
-                    }
-                }
-            }
-        })
-        // several lines, so Enter is a new line and never "done": saved as it is typed
-        val sys = Kit.field(c, s(R.string.ai_system_prompt), b.systemPrompt, changed = { v -> edit { it.copy(systemPrompt = v.trim()) } }).apply {
-            isSingleLine = false; minHeight = (48 * resources.displayMetrics.density).toInt(); maxLines = 6 // Kit.field fixes the height: set again
-            setPadding(paddingLeft, (12 * resources.displayMetrics.density).toInt(), paddingRight, (12 * resources.displayMetrics.density).toInt())
-            isEnabled = own != null
-        }
-        addView(Kit.header(c, s(R.string.ai_system_prompt)))
-        addView(Kit.boxed(c, sys))
-        addView(Kit.switch(c, s(R.string.ai_use_tools), s(R.string.ai_use_tools_summary), b.tools, enabled = own != null) { on -> edit { it.copy(tools = on) } })
-        addView(Kit.button(c, s(R.string.ai_test)) {
-            toast(s(R.string.ai_testing))
-            val withKey = config.withKey(config.backend(id) ?: return@button)
-            io.execute {
-                val r = runCatching { Client.test(withKey) }
-                main.post { toast(r.fold({ s(R.string.ai_test_ok, it) }, { it.message.orEmpty() })) }
-            }
-        })
-        if (own == null) return@scroll
-        if (config.default()?.id == id) addView(Kit.row(c, s(R.string.ai_is_default), null, chevron = false) {}.apply { isClickable = false })
-        else addView(Kit.row(c, s(R.string.ai_make_default), null, chevron = false) { own.setDefault(id); reload() })
-        addView(Kit.row(c, s(R.string.ai_remove), null, chevron = false) {
-            Kit.Sheet.menu(c, s(R.string.ai_remove_q), listOf(Kit.Sheet.Item(s(R.string.ai_delete)) {
-                own.remove(id); stack.removeAt(stack.size - 1); show(forward = false)
-            }))
-        })
-    }
-
-    /** The download line on an on-device backend's page: updated in place while a download runs. */
-    private var modelProgress: android.widget.TextView? = null
-    private var modelKeys: Set<String> = emptySet()
-    private val modelsChanged: () -> Unit = {
-        main.post {
-            val now = ModelJob.status.entries.map { it.key + (it.value.error ?: "") + it.value.waiting }.toSet()
-            // a download started, ended or failed: the page again; else only the line
-            if (now != modelKeys && stack.lastOrNull()?.startsWith("ai_backend:") == true) reload() else modelProgress?.let { showProgress(it) }
-        }
-    }
-
-    /** The line, or no line (and no gap) when nothing downloads. */
-    private fun showProgress(v: android.widget.TextView) { val t = progressLine(); v.text = t; v.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE }
-
-    private fun progressLine(): String = ModelJob.status.entries.joinToString("\n") { (mid, st) ->
-        val name = LocalCatalogue.all.firstOrNull { it.id == mid }?.name ?: mid
-        when {
-            st.error != null -> s(R.string.ai_local_failed, name, st.error)
-            st.waiting -> s(if (ModelJob.wifiOnly(this)) R.string.ai_local_waiting_wifi else R.string.ai_local_waiting, name)
-            else -> s(R.string.ai_local_progress, name, if (st.total > 0) (st.done * 100 / st.total).toInt() else 0,
-                ModelStore.mb(st.done), ModelStore.mb(st.total))
-        }
-    }
-
-    /** What Cloud Companion last said, by backend: shown on its page. */
-    private val ccNotes = HashMap<String, String>()
-
-    /**
-     * A Cloud Companion backend: a phone paired with it (through the Companion app) asks where its AI models are and
-     * fills the address in, once by itself when there is none yet; without the Companion app the address is typed.
-     */
-    private fun LinearLayout.cloudCompanion(b: Backend, own: GlanceAiConfig?) {
-        val c = this@SettingsActivity
-        val bridge = CloudCompanion.bridge
-        addView(Kit.header(c, s(R.string.ai_cc)))
-        if (bridge == null) { addView(Kit.note(c, s(R.string.ai_cc_manual))); return }
-        ccNotes[b.id]?.let { addView(Kit.note(c, it)) }
-        if (own == null) return
-        fun ask() {
-            ccNotes[b.id] = s(R.string.ai_cc_asking); reload()
-            bridge.ai(c) { ai, err ->
-                ccNotes[b.id] = when {
-                    err != null -> err
-                    ai == null || !ai.configured -> s(R.string.ai_cc_off)
-                    ai.gateway != null -> {
-                        own.backend(b.id)?.let { own.save(CloudCompanion.apply(it, ai)) }
-                        s(R.string.ai_cc_found_gateway, ai.gateway.providers.values.joinToString(", ").ifEmpty { "—" })
-                    }
-                    else -> {
-                        own.backend(b.id)?.let { own.save(CloudCompanion.apply(it, ai)) }
-                        s(if (ai.ollama) R.string.ai_cc_found_ollama else R.string.ai_cc_found, ai.url) +
-                            (if (ai.reachable) "" else " " + s(R.string.ai_cc_unreachable))
-                    }
-                }
-                if (!isDestroyed) reload()
-            }
-        }
-        addView(Kit.row(c, s(R.string.ai_cc_find), s(R.string.ai_cc_find_summary), chevron = false) { ask() })
-        // a new one: ask straight away
-        if (b.baseUrl.isEmpty() && b.id !in ccNotes) main.post { ask() }
-    }
-
-    /** Which backend a picked model file is for. */
-    private var importFor: String? = null
-
-    /**
-     * An "On this phone" backend: the models (the catalogue's, downloaded on request; or a file the user picks),
-     * which one it uses, Wi-Fi only, the system prompt, tools, and a quick try.
-     */
-    private fun LinearLayout.localBackend(b: Backend, own: GlanceAiConfig?, edit: ((Backend) -> Backend) -> Unit) {
-        val c = this@SettingsActivity
-        val store = ModelStore(c)
-        addView(Kit.header(c, s(R.string.ai_label)))
-        addView(Kit.boxed(c, Kit.field(c, s(R.string.ai_label), b.label, changed = { v -> if (v.isNotBlank()) edit { it.copy(label = v.trim()) } })
-            .apply { isEnabled = own != null }))
-        addView(Kit.header(c, s(R.string.ai_local_models)))
-        if (!Local.available()) addView(Kit.note(c, s(R.string.ai_local_unavailable)))
-        modelKeys = ModelJob.status.entries.map { it.key + (it.value.error ?: "") + it.value.waiting }.toSet()
-        modelProgress = Kit.note(c, "").also { showProgress(it); addView(it) }
-        fun use(file: String) {
-            // a catalogue model says whether it can call tools; a picked file is left as the user set it
-            edit { old -> old.copy(model = file, tools = LocalCatalogue.of(file)?.tools ?: old.tools) }; reload()
-        }
-        fun delete(file: String) {
-            Kit.Sheet.menu(c, s(R.string.ai_local_delete_q), listOf(Kit.Sheet.Item(s(R.string.ai_delete)) {
-                if (b.model == file) { Local.release(); edit { it.copy(model = "") } }
-                store.delete(file); reload()
-            }))
-        }
-        LocalCatalogue.all.forEach { m ->
-            val have = store.has(m.file)
-            val st = ModelJob.status[m.id]
-            val state = when {
-                b.model == m.file && have -> s(R.string.ai_local_in_use)
-                have -> s(R.string.ai_local_on_phone)
-                st != null && st.error == null -> s(R.string.ai_local_downloading)
-                else -> s(R.string.ai_local_size, ModelStore.mb(m.bytes))
-            }
-            addView(Kit.row(c, m.name, listOf(state, m.licence, m.notes).joinToString(" · ")) {
-                if (own == null) return@row
-                val items = when {
-                    have -> listOfNotNull(
-                        Kit.Sheet.Item(s(R.string.ai_local_use)) { use(m.file) }.takeIf { b.model != m.file },
-                        Kit.Sheet.Item(s(R.string.ai_delete)) { delete(m.file) })
-                    st != null && st.error == null -> listOf(Kit.Sheet.Item(s(R.string.ai_local_stop)) { ModelJob.cancel(c, m) })
-                    else -> listOf(Kit.Sheet.Item(s(R.string.ai_local_download, ModelStore.mb(m.bytes))) {
-                        when {
-                            !store.room(m.bytes) -> toast(s(R.string.ai_local_no_room, ModelStore.mb(m.bytes)))
-                            !ModelJob.start(c, m) -> toast(s(R.string.ai_local_refused))
-                        }
-                    })
-                }
-                Kit.Sheet.menu(c, m.name, items)
-            })
-        }
-        // files the user added themselves
-        store.installed().filter { LocalCatalogue.of(it.name) == null }.forEach { f ->
-            addView(Kit.row(c, f.name, listOf(s(if (b.model == f.name) R.string.ai_local_in_use else R.string.ai_local_on_phone),
-                s(R.string.ai_local_size, ModelStore.mb(f.length()))).joinToString(" · ")) {
-                if (own == null) return@row
-                Kit.Sheet.menu(c, f.name, listOfNotNull(
-                    Kit.Sheet.Item(s(R.string.ai_local_use)) { use(f.name) }.takeIf { b.model != f.name },
-                    Kit.Sheet.Item(s(R.string.ai_delete)) { delete(f.name) }))
-            })
-        }
-        if (own != null) addView(Kit.row(c, s(R.string.ai_local_add_file), s(R.string.ai_local_add_file_summary), chevron = false) {
-            importFor = b.id; pickModel.launch(arrayOf("*/*"))
-        })
-        addView(Kit.switch(c, s(R.string.ai_local_wifi), s(R.string.ai_local_wifi_summary), ModelJob.wifiOnly(c), enabled = own != null) { on ->
-            ModelJob.setWifiOnly(c, on)
-        })
-        val sys = Kit.field(c, s(R.string.ai_system_prompt), b.systemPrompt, changed = { v -> edit { it.copy(systemPrompt = v.trim()) } }).apply {
-            isSingleLine = false; minHeight = (48 * resources.displayMetrics.density).toInt(); maxLines = 6 // Kit.field fixes the height: set again
-            setPadding(paddingLeft, (12 * resources.displayMetrics.density).toInt(), paddingRight, (12 * resources.displayMetrics.density).toInt())
-            isEnabled = own != null
-        }
-        addView(Kit.header(c, s(R.string.ai_system_prompt)))
-        addView(Kit.boxed(c, sys))
-        addView(Kit.switch(c, s(R.string.ai_use_tools), s(R.string.ai_local_tools_summary), b.tools, enabled = own != null) { on -> edit { it.copy(tools = on) } })
-        addView(Kit.button(c, s(R.string.ai_local_try)) {
-            val now = Ai.config(c).backend(b.id) ?: return@button
-            if (now.model.isEmpty()) { toast(s(R.string.ai_local_choose)); return@button }
-            toast(s(R.string.ai_local_trying))
-            io.execute {
-                val r = runCatching { Client.chat(now, listOf(Message(Message.USER, s(R.string.ai_local_try_prompt)))) }
-                main.post { toast(r.fold({ s(R.string.ai_local_try_ok, it.trim().take(120)) }, { it.message.orEmpty() })) }
-            }
-        })
-        if (own == null) return
-        val config = Ai.config(c)
-        if (config.default()?.id == b.id) addView(Kit.row(c, s(R.string.ai_is_default), null, chevron = false) {}.apply { isClickable = false })
-        else addView(Kit.row(c, s(R.string.ai_make_default), null, chevron = false) { own.setDefault(b.id); reload() })
-        addView(Kit.row(c, s(R.string.ai_remove), null, chevron = false) {
-            Kit.Sheet.menu(c, s(R.string.ai_remove_q), listOf(Kit.Sheet.Item(s(R.string.ai_delete)) {
-                own.remove(b.id); stack.removeAt(stack.size - 1); show(forward = false)
-            }))
-        })
-    }
-
-    /** A model file the user picked: copied into Glance's storage, then used by the backend it was picked for. */
-    private val pickModel = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val id = importFor ?: return@registerForActivityResult
-        if (uri == null) return@registerForActivityResult
-        val ctx = applicationContext
-        var name = "model.litertlm"; var size = -1L
-        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { cur ->
-            if (cur.moveToFirst()) { name = cur.getString(0) ?: name; size = if (cur.isNull(1)) -1 else cur.getLong(1) }
-        }
-        toast(s(R.string.ai_local_copying, name))
-        io.execute {
-            val r = runCatching { ModelStore(ctx).import(name, size, ctx.contentResolver.openInputStream(uri)!!) }
-            main.post {
-                r.onFailure { toast(it.message.orEmpty()) }.onSuccess { file ->
-                    (Ai.config(ctx) as? GlanceAiConfig)?.let { own -> own.backend(id)?.let { own.save(it.copy(model = file)) } }
-                    toast(s(R.string.ai_local_copied, file)); reload()
-                }
-            }
-        }
-    }
-
-    /** One MCP server: its name, address, token, whether its tools are offered; List its tools tests it. */
-    private fun aiMcp(id: String) = scroll(Ai.config(this).mcpServers().firstOrNull { it.id == id }?.label ?: s(R.string.ai_mcp)) {
-        val c = this@SettingsActivity
-        val config = Ai.config(c)
-        val own = config as? GlanceAiConfig
-        val m = config.mcpServers().firstOrNull { it.id == id } ?: return@scroll
-        fun edit(f: (McpServer) -> McpServer) { own?.mcpServer(id)?.let { own.saveMcp(f(it)) } }
-        fun field(label: Int, value: String, hint: String = s(label), set: (String) -> Unit) {
-            addView(Kit.header(c, s(label)))
-            addView(Kit.boxed(c, Kit.field(c, hint, value, changed = { set(it.trim()) }).apply { isEnabled = own != null }))
-        }
-        field(R.string.ai_label, m.label) { v -> if (v.isNotEmpty()) edit { it.copy(label = v) } }
-        field(R.string.ai_mcp_url, m.url, hint = "https://example.org/mcp") { v -> edit { it.copy(url = v) } }
-        if (own != null) {
-            addView(Kit.header(c, s(R.string.ai_mcp_token)))
-            addView(Kit.boxed(c, Kit.field(c, s(R.string.ai_mcp_token), changed = { v -> if (v.isNotBlank()) own.saveMcp(own.mcpServer(id)!!, v.trim()) }).apply {
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            }))
-            if (own.mcpToken(id).isNotEmpty()) addView(Kit.note(c, s(R.string.ai_mcp_token_kept)))
-        }
-        addView(Kit.switch(c, s(R.string.ai_mcp_on), null, m.enabled, enabled = own != null) { on -> edit { it.copy(enabled = on) } })
-        addView(Kit.button(c, s(R.string.ai_mcp_test)) {
-            toast(s(R.string.ai_testing))
-            val now = config.mcpServers().firstOrNull { it.id == id }?.copy(token = config.mcpToken(id)) ?: return@button
-            io.execute {
-                val client = Mcp(now)
-                val r = runCatching { client.initialize(); client.tools().also { client.close() } }
-                main.post { toast(r.fold({ t -> s(R.string.ai_mcp_test_ok, t.size, t.joinToString(", ") { it.name }.take(200)) }, { it.message.orEmpty() })) }
-            }
-        })
-        if (own == null) return@scroll
-        addView(Kit.row(c, s(R.string.ai_mcp_remove), null, chevron = false) {
-            Kit.Sheet.menu(c, s(R.string.ai_mcp_remove_q), listOf(Kit.Sheet.Item(s(R.string.ai_delete)) {
-                own.removeMcp(id); stack.removeAt(stack.size - 1); show(forward = false)
-            }))
-        })
     }
 
     // ── Cards ───────────────────────────────────────────────────────────────────────────────────────────────────────

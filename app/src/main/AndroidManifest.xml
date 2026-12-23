@@ -6,8 +6,9 @@
         android:name="com.bompotis.etesian.glance.permission.READ"
         android:protectionLevel="signature" />
 
-    <!-- Messaging shows the AI chats beside the texts and runs them through Glance (docs/ai-chats-contract.md): the ROM's own
-         apps only (Messaging is not platform-signed: preinstalled, as the Companion bridge). -->
+    <!-- Etesian Messaging holds the assistant now. It reads once, under this permission, what Glance kept while the
+         assistant was here: the chats and the AI settings with their keys (docs/ai-chats-contract.md). Apps signed as
+         Glance is, and the ROM's own (Messaging is not platform-signed there: preinstalled). -->
     <permission
         android:name="com.bompotis.etesian.glance.permission.AI_CHATS"
         android:protectionLevel="signature|preinstalled" />
@@ -21,13 +22,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Downloading an on-device model the user asked for (ai/ModelJob): a user-initiated job and its progress. -->
-    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Text messages in search come from Etesian Messaging (search/Messaging.kt): its signature permission, held when one
          key signed both. Glance asks for no SMS permission. -->
     <uses-permission android:name="com.bompotis.etesian.permission.SEARCH_MESSAGES" />
+    <!-- The assistant is Etesian Messaging's: Ask, the answer while typing and the chats in search go through its
+         agents API (search/Assistant.kt). Its signature permission, as above. -->
+    <uses-permission android:name="com.bompotis.etesian.permission.AGENTS" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -39,10 +40,6 @@
     <uses-permission android:name="com.bompotis.etesian.glance.permission.READ" />
     <!-- The weather place set in Etesian Settings (signature: only Glance built into the ROM gets it). -->
     <uses-permission android:name="com.bompotis.etesian.launcher.permission.WEATHER_PLACE" />
-    <!-- The AI settings, once Etesian Settings keeps them (docs/ai-settings-contract.md; signature). -->
-    <uses-permission android:name="com.bompotis.etesian.settings.permission.AI" />
-    <!-- Asking Cloud Companion where its AI models are, through the Companion app (ai/CloudCompanion.kt) -->
-    <uses-permission android:name="com.bompotis.etesian.companion.permission.BRIDGE" />
 
     <queries>
         <intent>
@@ -52,13 +49,18 @@
         <package android:name="com.bompotis.etesian.feeds" />
         <!-- Whether the Etesian launcher shows the cards (cards/CardsHost); without it Glance draws them itself -->
         <package android:name="com.bompotis.etesian.launcher" />
-        <provider android:authorities="com.bompotis.etesian.settings.ai" />
         <!-- Etesian Messaging's search, as its own app and as the ROM's Messaging (search/Messaging.kt) -->
         <provider android:authorities="com.bompotis.etesian.messaging.search" />
         <provider android:authorities="com.android.messaging.search" />
-        <!-- Messaging's AI chat screen: where Ask and the chats found by search open when the ROM has it -->
+        <!-- Etesian Messaging's agents API, under both of its ids (search/Assistant.kt), and its screens Glance opens:
+             a chat, and the assistant's settings -->
+        <provider android:authorities="com.bompotis.etesian.messaging.agents" />
+        <provider android:authorities="com.android.messaging.agents" />
         <intent>
             <action android:name="com.bompotis.etesian.messaging.AI_CHAT" />
+        </intent>
+        <intent>
+            <action android:name="com.bompotis.etesian.messaging.AI_SETTINGS" />
         </intent>
     </queries>
 
@@ -100,14 +102,6 @@
             android:taskAffinity="com.bompotis.etesian.glance.card"
             android:theme="@style/Theme.Glance.Settings" />
 
-        <!-- The chats with AI backends; opened by Glance's search and, through Open, the launcher's. -->
-        <activity
-            android:name=".ai.ChatActivity"
-            android:exported="false"
-            android:taskAffinity="com.bompotis.etesian.glance.chat"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Glance.Settings" />
-
         <activity
             android:name=".ReaderActivity"
             android:exported="false"
@@ -146,6 +140,7 @@
             android:exported="true"
             android:permission="com.bompotis.etesian.glance.permission.SEARCH_PHONE" />
 
+        <!-- Export only: what Glance kept of the assistant, read once by Etesian Messaging -->
         <provider
             android:name=".ai.ChatsProvider"
             android:authorities="com.bompotis.etesian.glance.ai.chats"
@@ -170,11 +165,6 @@
 
         <service
             android:name=".NewsJob"
-            android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
-
-        <service
-            android:name=".ai.ModelJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
