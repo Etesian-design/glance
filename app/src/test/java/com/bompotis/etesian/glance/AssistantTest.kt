@@ -5,6 +5,7 @@ import com.bompotis.etesian.glance.search.AskSource
 import com.bompotis.etesian.glance.search.Assistant
 import com.bompotis.etesian.glance.search.Kind
 import com.bompotis.etesian.glance.search.Messaging
+import com.bompotis.etesian.glance.search.Permit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -24,7 +25,7 @@ class AssistantTest {
 
     private class Fake(val installed: List<Messaging.Provider>, val sms: String? = null,
                        val answers: (method: String, arg: String?, extras: Map<String, String>) -> Map<String, Any?>? = { _, _, _ -> null },
-                       val rows: List<Map<String, Any?>>? = emptyList(), val body: () -> InputStream = { ByteArrayInputStream(ByteArray(0)) }) : Assistant.Phone {
+                       val rows: List<Map<String, Any?>>? = emptyList(), val extras: Map<String, Any?> = emptyMap(), val body: () -> InputStream = { ByteArrayInputStream(ByteArray(0)) }) : Assistant.Phone {
         val asked = ArrayList<String>()
         override fun providers() = installed
         override fun defaultSmsApp() = sms
@@ -32,8 +33,8 @@ class AssistantTest {
             synchronized(asked) { asked += listOfNotNull(authority, method, arg, extras.toSortedMap().toString()).joinToString(" ") }
             return answers(method, arg, extras)
         }
-        override fun chats(authority: String, query: String, limit: Int): List<Map<String, Any?>>? {
-            asked += "$authority chats?q=$query&limit=$limit"; return rows
+        override fun chats(authority: String, query: String, limit: Int): Permit.Answer? {
+            asked += "$authority chats?q=$query&limit=$limit"; return rows?.let { Permit.Answer(it, extras) }
         }
         override fun stream(uri: String): InputStream { asked += "open $uri"; return body() }
     }
@@ -162,6 +163,28 @@ class AssistantTest {
         assertEquals(Kind.CHAT, rs[0].kind); assertEquals("Dinner plans", rs[0].title); assertEquals("…a dinner at 8…", rs[0].subtitle)
         assertEquals("com.bompotis.etesian.messaging", rs[0].pkg); assertEquals(3000L, rs[0].time); assertEquals("chat:5", rs[0].key)
         assertEquals(listOf("com.bompotis.etesian.messaging " + row["open"]), opened)
+    }
+
+    private val asking = mapOf<String, Any?>("access" to "ask", "access_text" to "Let Glance: ask the AI assistant", "access_question" to Any())
+
+    @Test fun theAskRowIsTheBackendsOrAsksFirst() {
+        val sent = ArrayList<String>(); val asked = ArrayList<Kind>()
+        fun row(answer: Map<String, Any?>, q: String = " why? ") = Assistant.askRow(Fake(listOf(standalone), answers = { _, _, _ -> answer }), q,
+            { asked += it; Intent() }) { sent += it.backend; Intent() }
+        with(row(on)!!) { assertEquals("Ask Claude", title); assertEquals("“why?”", subtitle); assertFalse(asks) }
+        assertEquals(listOf("b1"), sent); assertTrue(asked.isEmpty())
+        with(row(asking + ("enabled" to false))!!) {
+            assertTrue(asks); assertEquals(Kind.ASK, kind); assertEquals("Let Glance: ask the AI assistant", title)
+        }
+        assertEquals(1, sent.size); assertEquals(listOf(Kind.ASK), asked)
+        assertNull(row(mapOf("enabled" to false)))   // not set up
+        assertNull(row(mapOf("enabled" to false, "access" to "denied")))
+        assertNull(row(asking, q = " "))
+    }
+
+    @Test fun chatsThatMustBeAllowedFirstAskUnderTheRest() {
+        val rs = Assistant.chats(Fake(listOf(standalone), extras = asking), "dinner", 4, { Intent() }) { _, _ -> Intent() }
+        assertTrue(rs.single().asks); assertEquals(Kind.CHAT, rs.single().kind)
     }
 
     @Test fun chatsAreSearchedFromThreeLetters() {

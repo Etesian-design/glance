@@ -27,6 +27,8 @@ class Open : Activity() {
         private const val EXTRA_USER = "user"
         private const val EXTRA_NOTIFICATION = "notification"
         private const val EXTRA_ARTICLE = "article"
+        private const val EXTRA_ASKS = "asks"
+        private const val EXTRA_QUERY = "query"
 
         private fun base(ctx: Context) = Intent().setComponent(ComponentName(ctx.packageName, Open::class.java.name))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
@@ -48,6 +50,11 @@ class Open : Activity() {
         fun article(ctx: Context, link: String): Intent =
             base(ctx).putExtra(EXTRA_ARTICLE, link).setData(android.net.Uri.parse("glance:article/${link.hashCode()}"))
 
+        /** Messaging's question to the user before it lets Glance search [query] in the section [kind] ([Permit]). */
+        fun question(ctx: Context, kind: Kind, query: String): Intent =
+            base(ctx).putExtra(EXTRA_ASKS, kind.name).putExtra(EXTRA_QUERY, query)
+                .setData(android.net.Uri.parse("glance:question/${kind.name}/${query.hashCode()}"))
+
         /** A notification: its own action while it is showing, otherwise the app. */
         fun notification(ctx: Context, key: String, pkg: String): Intent =
             base(ctx).putExtra(EXTRA_NOTIFICATION, key).putExtra(EXTRA_PACKAGE, pkg)
@@ -56,9 +63,28 @@ class Open : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent.getStringExtra(EXTRA_ASKS)?.let { ask(it, intent.getStringExtra(EXTRA_QUERY).orEmpty()); return }
         runCatching { open(intent) }.onFailure { Log.w(TAG, "open", it) }
+        close()
+    }
+
+    private fun close() {
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+    }
+
+    /** Fetches the question and starts it; allowed meanwhile, there is none, and whoever searched searches again. */
+    private fun ask(kind: String, query: String) = kotlin.concurrent.thread {
+        val question = Kind.entries.firstOrNull { it.name == kind }?.let { Permit.question(this, it, query) }
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) runCatching {
+                question?.let { startIntentSender(it.intentSender, null, 0, 0, 0, ActivityOptions.makeBasic().apply {
+                    if (android.os.Build.VERSION.SDK_INT >= 34)
+                        setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                }.toBundle()) }
+            }.onFailure { Log.w(TAG, "question", it) }
+            close()
+        }
     }
 
     private fun open(i: Intent) {

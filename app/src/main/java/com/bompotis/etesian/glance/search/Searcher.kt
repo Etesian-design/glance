@@ -75,14 +75,15 @@ object Searcher {
     /** How often a waiting search looks whether it is still wanted. */
     private const val POLL_MS = 40L
 
-    /** Sections from loose results: duplicates dropped (the first kept), each section's best first. */
+    /** Sections from loose results: duplicates dropped (the first kept), each section's best first, a question to the user last. */
     fun arrange(results: List<Result>, perSection: Int = PER_SECTION): List<Section> {
         val seen = HashSet<String>()
         val unique = results.filter { seen.add(it.key) }
         return unique.groupBy { it.kind }
             .map { (kind, rs) ->
+                val (asks, found) = rs.partition { it.asks }
                 Section(kind, kind.section,
-                    rs.sortedWith(compareByDescending<Result> { it.score }.thenByDescending { it.time }).take(perSection))
+                    found.sortedWith(compareByDescending<Result> { it.score }.thenByDescending { it.time }).take(perSection) + asks)
             }
             .sortedWith(compareBy<Section> { if (it.kind == Kind.APP) 0 else if (it.kind == Kind.WEB || it.kind == Kind.ASK) 2 else 1 }
                 .thenByDescending { it.results.first().score }

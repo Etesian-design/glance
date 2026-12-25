@@ -30,8 +30,8 @@ object Messaging {
     interface Phone {
         fun providers(): List<Provider>
         fun defaultSmsApp(): String?
-        /** Rows of [authority]'s /search, null when it gave none; SecurityException when Glance is not allowed. */
-        fun search(authority: String, query: String, limit: Int): List<Map<String, Any?>>?
+        /** [authority]'s answer to /search, null when it gave none; SecurityException when Glance is not allowed. */
+        fun search(authority: String, query: String, limit: Int): Permit.Answer?
     }
 
     /** The Messaging to ask: only a trusted one; the phone's SMS app when two are installed. */
@@ -51,11 +51,13 @@ object Messaging {
     /**
      * The messages for [query], newest first as Messaging gives them. Nothing when there is no Messaging, when it does
      * not let Glance in (another key signed it), or when it fails. [open] makes what a tap does from a row's "open".
+     * When the user has to allow some of it first (encrypted chats), the row that asks comes last ([Permit], [ask]).
      */
-    fun results(phone: Phone, query: String, limit: Int, open: (uri: String, pkg: String) -> Intent?): List<Result> {
+    fun results(phone: Phone, query: String, limit: Int, ask: (Kind) -> Intent? = { null },
+                open: (uri: String, pkg: String) -> Intent?): List<Result> {
         if (query.trim().length < 2) return emptyList()
         val p = runCatching { pick(phone.providers(), phone.defaultSmsApp()) }.getOrNull() ?: return emptyList()
-        val rows = try {
+        val answer = try {
             phone.search(p.authority, query.trim(), limit)
         } catch (e: SecurityException) {
             Log.d(TAG, "not allowed to search ${p.pkg}")
@@ -63,13 +65,13 @@ object Messaging {
         } catch (e: RuntimeException) {
             Log.d(TAG, "search failed: $e")
             null
-        }
-        return rows.orEmpty().mapNotNull { row ->
+        } ?: return emptyList()
+        return answer.rows.mapNotNull { row ->
             val h = hit(row) ?: return@mapNotNull null
             val who = h.name.ifBlank { h.address }
             Result(Kind.MESSAGE, who, h.snippet, pkg = p.pkg, time = h.timestamp, score = Match.CONTAINS,
                 open = open(h.open, p.pkg) ?: return@mapNotNull null, key = "msg:$who:${h.snippet.take(60)}")
-        }.take(limit)
+        }.take(limit) + listOfNotNull(Permit.row(Kind.MESSAGE, p.pkg, answer.extras, ask))
     }
 
     // ---- the real phone ----
@@ -84,10 +86,10 @@ object Messaging {
 
         override fun defaultSmsApp(): String? = runCatching { Telephony.Sms.getDefaultSmsPackage(ctx) }.getOrNull()
 
-        override fun search(authority: String, query: String, limit: Int): List<Map<String, Any?>>? {
+        override fun search(authority: String, query: String, limit: Int): Permit.Answer? {
             val uri = Uri.Builder().scheme("content").authority(authority).appendPath("search")
                 .appendQueryParameter("q", query).appendQueryParameter("limit", limit.toString()).build()
-            return ctx.contentResolver.query(uri, null, null, null, null)?.use { rows(it) }
+            return ctx.contentResolver.query(uri, null, null, null, null)?.use { answer(it) }
         }
     }
 
@@ -98,6 +100,9 @@ object Messaging {
         Provider(authority, info.packageName, system ||
             ctx.packageManager.checkSignatures(ctx.packageName, info.packageName) == PackageManager.SIGNATURE_MATCH)
     }
+
+    /** All a cursor gives. */
+    fun answer(c: android.database.Cursor) = Permit.Answer(rows(c), Permit.extras(runCatching { c.extras }.getOrNull()))
 
     /** A cursor's rows by column name: whole numbers as Long, the rest as text. */
     fun rows(c: android.database.Cursor): List<Map<String, Any?>> = buildList {

@@ -38,6 +38,8 @@ data class Result(
     val open: Intent,
     /** Same thing found twice (one SMS in Messages and as a notification): the later source drops it. */
     val key: String = "${kind.name}:$title:$subtitle",
+    /** Not something found but a question for the user ([Permit]): under what was found, and opened by a tap only. */
+    val asks: Boolean = false,
 ) {
     fun toBundle() = Bundle().apply {
         putString("kind", kind.name)

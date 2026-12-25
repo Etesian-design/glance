@@ -259,8 +259,18 @@ class MainActivity : Activity() {
         }, 120)
     }
 
+    /** Whether a row among the results asks the user to allow more (search/Permit). */
+    private var permitShown = false
+
+    /** Back from that question: search again. On a desktop Glance stays resumed beside it, so the focus tells. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && permitShown && query.isNotEmpty()) onQuery(field.text.toString())
+    }
+
     /** On a desktop the results drop down under the title bar's search; on the phone they replace the news. */
     private fun results(sections: List<Searcher.Section>) {
+        permitShown = sections.any { s -> s.results.any { it.asks } }
         val dd = dropdown
         if (dd != null && desktop != null) dd.show(sections) else adapter.showResults(sections)
     }
@@ -402,6 +412,7 @@ class MainActivity : Activity() {
 
     /** A result tapped (or Enter): Ask keeps the answer already shown as a chat instead of asking again. */
     fun openResult(r: com.bompotis.etesian.glance.search.Result) {
+        if (r.asks) { open(r.open); return }
         if (r.kind == Kind.ASK && askDone && askQuery == query && askAnswer.isNotEmpty()) {
             val q = askQuery; val a = askAnswer; val b = askBackend; val m = askModel
             asker.execute {

@@ -74,14 +74,14 @@ class Rows(
     }
 
     fun openFirst() {
-        (rows.firstOrNull { it is Row.ResultRow } as? Row.ResultRow)?.let { activity.openResult(it.result) }
+        (rows.firstOrNull { it is Row.ResultRow && !it.result.asks } as? Row.ResultRow)?.let { activity.openResult(it.result) }
     }
 
     /** Ask as you type: the answer so far under the Ask row ([Preview]); null puts the query back. */
     var preview: String? = null
         set(v) {
             field = v
-            val i = rows.indexOfFirst { it is Row.ResultRow && it.result.kind == Kind.ASK }
+            val i = rows.indexOfFirst { it is Row.ResultRow && it.result.kind == Kind.ASK && !it.result.asks }
             if (i >= 0) notifyItemChanged(i)
         }
 
@@ -177,8 +177,8 @@ class Rows(
         row.addView(icon, LinearLayout.LayoutParams(px(40), px(40)).apply { marginEnd = px(14) })
         icon.setImageDrawable(iconFor(r))
         val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(text(16f, Ui.PRIMARY).apply { text = r.title; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        val answer = preview?.takeIf { r.kind == Kind.ASK }
+        texts.addView(text(16f, if (r.asks) Ui.ACCENT else Ui.PRIMARY).apply { text = r.title; maxLines = if (r.asks) 3 else 1; ellipsize = TextUtils.TruncateAt.END })
+        val answer = preview?.takeIf { r.kind == Kind.ASK && !r.asks }
         val sub = answer?.trim()?.replace(Regex("\\s+"), " ")?.ifEmpty { "…" } ?: r.subtitle
         if (sub.isNotEmpty()) texts.addView(text(13.5f, if (answer != null) Ui.PRIMARY else Ui.SECONDARY).apply {
             text = sub; maxLines = if (answer != null) 4 else 2; ellipsize = TextUtils.TruncateAt.END

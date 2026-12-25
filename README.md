@@ -25,6 +25,10 @@ Matching is Sesame's: the start of the name, the start of any word, initials (`g
 words each starting a word (`ma ka` → Maria Karra); letters in order only as a last resort. Enter opens the first
 result. Nothing typed leaves the phone unless web suggestions are switched on.
 
+What Glance may search in Etesian Messaging is chosen there (Settings → App and AI access). Where it wants to be asked
+first, as for encrypted chats, a row under the results says so: tap it, answer Messaging's question, and the search
+runs again with what you allowed.
+
 ## Ask the AI assistant
 
 The assistant is part of [Etesian Messaging](https://github.com/Etesian-design/messaging): its backends, their keys,

@@ -36,7 +36,7 @@ class SearchDropdown(private val anchor: View, private val pick: (Result) -> Uni
 
     fun show(sections: List<Searcher.Section>) {
         list.removeAllViews()
-        first = sections.firstOrNull { it.results.isNotEmpty() }?.results?.first()
+        first = sections.firstNotNullOfOrNull { s -> s.results.firstOrNull { !it.asks } }
         sections.filter { it.results.isNotEmpty() }.forEach { s ->
             list.addView(TextView(ctx).apply {
                 text = s.title; isAllCaps = true; letterSpacing = 0.08f; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
@@ -63,7 +63,7 @@ class SearchDropdown(private val anchor: View, private val pick: (Result) -> Uni
         ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
         background = ctx.getDrawable(tv.resourceId)
         contentDescription = "result:" + r.title
-        addView(TextView(ctx).apply { text = r.title; textSize = 14f; setTextColor(Ui.color(ctx, Ui.PRIMARY)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        addView(TextView(ctx).apply { text = r.title; textSize = 14f; setTextColor(Ui.color(ctx, if (r.asks) Ui.ACCENT else Ui.PRIMARY)); maxLines = if (r.asks) 3 else 1; ellipsize = TextUtils.TruncateAt.END })
         if (r.subtitle.isNotEmpty()) addView(TextView(ctx).apply {
             text = r.subtitle; textSize = 12f; setTextColor(Ui.color(ctx, Ui.SECONDARY)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         })

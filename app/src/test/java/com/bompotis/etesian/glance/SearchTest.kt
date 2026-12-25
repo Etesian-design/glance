@@ -40,6 +40,15 @@ class SearchTest {
         assertEquals(1, s.first { it.kind == Kind.MESSAGE }.results.size)
     }
 
+    @Test fun aQuestionToTheUserComesUnderWhatWasFoundAndIsNeverCutOff() {
+        val ask = Result(Kind.MESSAGE, "Let Glance: search encrypted chats", score = 1, open = i, key = "access:MESSAGE", asks = true)
+        val s = Searcher.arrange(listOf(ask) + (1..9).map { r(Kind.MESSAGE, "M$it", 45) } + r(Kind.FILE, "a.pdf", 20), 4)
+        assertEquals(listOf(Kind.MESSAGE, Kind.FILE), s.map { it.kind })
+        assertEquals(5, s[0].results.size); assertEquals(ask, s[0].results.last())
+        // with nothing found beside it, its section stands under the others
+        assertEquals(listOf(Kind.FILE, Kind.MESSAGE), Searcher.arrange(listOf(ask, r(Kind.FILE, "a.pdf", 20))).map { it.kind })
+    }
+
     @Test fun suggestionsWithoutTheQuery() {
         assertEquals(listOf("weather athens", "weather london"),
             Suggest.parse("""["weather",["weather","weather athens","weather london"]]""", "weather"))

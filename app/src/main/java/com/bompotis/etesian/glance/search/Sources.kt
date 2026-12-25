@@ -116,7 +116,7 @@ object MessagesSource : Source {
     override fun available(ctx: Context) = Prefs.source(ctx, kind) && Messaging.available(ctx)
 
     override fun search(ctx: Context, query: String, limit: Int): List<Result> =
-        Messaging.results(Messaging.phone(ctx), query, limit) { uri, pkg -> Messaging.open(ctx, uri, pkg) }
+        Messaging.results(Messaging.phone(ctx), query, limit, { Open.question(ctx, it, query.trim()) }) { uri, pkg -> Messaging.open(ctx, uri, pkg) }
 }
 
 /** Every notification of the last 30 days, and every message in chat notifications (WhatsApp, Signal...). */

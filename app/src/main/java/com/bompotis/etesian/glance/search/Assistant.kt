@@ -42,8 +42,8 @@ object Assistant {
         fun defaultSmsApp(): String?
         /** A call of the API; null when Messaging gave nothing. SecurityException when Glance is not allowed. */
         fun call(authority: String, method: String, arg: String?, extras: Map<String, String>): Map<String, Any?>?
-        /** Rows of /chats/search, null when it gave none. */
-        fun chats(authority: String, query: String, limit: Int): List<Map<String, Any?>>?
+        /** The answer to /chats/search, null when it gave none. */
+        fun chats(authority: String, query: String, limit: Int): Permit.Answer?
         /** An answer's stream, opened for reading. */
         fun stream(uri: String): InputStream
     }
@@ -62,10 +62,23 @@ object Assistant {
     /** The assistant, when Messaging is there and a backend is set up in it; else null. */
     fun enabled(phone: Phone): Enabled? {
         val p = provider(phone) ?: return null
-        val r = call(phone, p, "enabled") ?: return null
+        return enabled(p, call(phone, p, "enabled") ?: return null)
+    }
+
+    private fun enabled(p: Messaging.Provider, r: Map<String, Any?>): Enabled? {
         if (r["enabled"] != true) return null
         val label = (r["backend_label"] as? String).orEmpty().ifBlank { "the assistant" }
         return Enabled(p.pkg, (r["backend"] as? String).orEmpty(), label, (r["model"] as? String).orEmpty(), r["on_phone"] == true)
+    }
+
+    /** The Ask row for [query]; or, when the user has to allow the assistant first, the row that asks ([Permit], [ask]). */
+    fun askRow(phone: Phone, query: String, ask: (Kind) -> Intent?, open: (Enabled) -> Intent): Result? {
+        val q = query.trim()
+        if (q.isEmpty()) return null
+        val p = provider(phone) ?: return null
+        val r = call(phone, p, "enabled") ?: return null
+        val e = enabled(p, r) ?: return Permit.row(Kind.ASK, p.pkg, r, ask)
+        return Result(Kind.ASK, "Ask ${e.label}", "“$q”", pkg = e.pkg, score = 1, open = open(e), key = "ask:$q")
     }
 
     /**
@@ -110,20 +123,22 @@ object Assistant {
 
     /**
      * Earlier chats that hold [query], as Messaging gives them (the chat changed last first). [open] makes what a tap
-     * does from a row's "open": the chat, at the message that matched.
+     * does from a row's "open": the chat, at the message that matched. When the user has to allow it first, the row that
+     * asks ([Permit], [ask]).
      */
-    fun chats(phone: Phone, query: String, limit: Int, open: (uri: String, pkg: String) -> Intent?): List<Result> {
+    fun chats(phone: Phone, query: String, limit: Int, ask: (Kind) -> Intent? = { null }, open: (uri: String, pkg: String) -> Intent?): List<Result> {
         val q = query.trim()
         if (q.length < 3) return emptyList()
         val p = provider(phone) ?: return emptyList()
-        val rows = try { phone.chats(p.authority, q, limit) } catch (e: SecurityException) { null } catch (e: RuntimeException) { Log.d(TAG, "chats failed: $e"); null }
-        return rows.orEmpty().mapNotNull { row ->
+        val answer = try { phone.chats(p.authority, q, limit) } catch (e: SecurityException) { null } catch (e: RuntimeException) { Log.d(TAG, "chats failed: $e"); null }
+            ?: return emptyList()
+        return answer.rows.mapNotNull { row ->
             val uri = (row["open"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = (row["title"] as? String).orEmpty()
             Result(Kind.CHAT, title, (row["snippet"] as? String).orEmpty().replace("**", ""), pkg = p.pkg,
                 time = (row["updated"] as? Number)?.toLong() ?: 0L, score = maxOf(Match.score(q, title), Match.CONTAINS),
                 open = open(uri, p.pkg) ?: return@mapNotNull null, key = "chat:${row["chat"]}")
-        }.take(limit)
+        }.take(limit) + listOfNotNull(Permit.row(Kind.CHAT, p.pkg, answer.extras, ask))
     }
 
     /** Messaging's chat screen with [prompt] sent at once as a new chat (the Ask row tapped before any answer). */
@@ -153,10 +168,10 @@ object Assistant {
             return r.keySet().associateWith { r.get(it) }
         }
 
-        override fun chats(authority: String, query: String, limit: Int): List<Map<String, Any?>>? {
+        override fun chats(authority: String, query: String, limit: Int): Permit.Answer? {
             val uri = Uri.Builder().scheme("content").authority(authority).appendPath("chats").appendPath("search")
                 .appendQueryParameter("q", query).appendQueryParameter("limit", limit.toString()).build()
-            return ctx.contentResolver.query(uri, null, null, null, null)?.use { Messaging.rows(it) }
+            return ctx.contentResolver.query(uri, null, null, null, null)?.use { Messaging.answer(it) }
         }
 
         override fun stream(uri: String): InputStream =
@@ -169,20 +184,17 @@ object ChatsSource : Source {
     override val kind = Kind.CHAT
     override fun available(ctx: Context) = com.bompotis.etesian.glance.Prefs.chatsInSearch(ctx) && Assistant.available(ctx)
     override fun search(ctx: Context, query: String, limit: Int): List<Result> =
-        Assistant.chats(Assistant.phone(ctx), query, limit) { uri, pkg -> Messaging.open(ctx, uri, pkg) }
+        Assistant.chats(Assistant.phone(ctx), query, limit, { Open.question(ctx, it, query.trim()) }) { uri, pkg -> Messaging.open(ctx, uri, pkg) }
 }
 
 /** "Ask Claude": the query as a new chat with Messaging's default backend; only once one is set up there. */
 object AskSource : Source {
     override val kind = Kind.ASK
     override fun available(ctx: Context) = Assistant.available(ctx)
-    override fun search(ctx: Context, query: String, limit: Int): List<Result> {
-        val q = query.trim()
-        if (q.isEmpty()) return emptyList()
-        val e = Assistant.enabled(Assistant.phone(ctx)) ?: return emptyList()
-        return listOf(Result(Kind.ASK, "Ask ${e.label}", "“$q”", pkg = e.pkg, score = 1,
-            open = Open.intent(ctx, Assistant.askIntent(e.pkg, q, e.backend)), key = "ask:$q"))
-    }
+    override fun search(ctx: Context, query: String, limit: Int): List<Result> =
+        listOfNotNull(Assistant.askRow(Assistant.phone(ctx), query, { Open.question(ctx, it, query.trim()) }) { e ->
+            Open.intent(ctx, Assistant.askIntent(e.pkg, query.trim(), e.backend))
+        })
 
     /** Ask as you type waits for a question: at least [WORDS] words, or one ending in "?". */
     const val WORDS = 3
