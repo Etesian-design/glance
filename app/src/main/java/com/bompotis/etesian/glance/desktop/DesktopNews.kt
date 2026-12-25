@@ -24,6 +24,7 @@ import com.bompotis.etesian.glance.MainActivity
 import com.bompotis.etesian.glance.Prefs
 import com.bompotis.etesian.glance.R
 import com.bompotis.etesian.glance.ReaderView
+import com.bompotis.etesian.glance.SummaryView
 import com.bompotis.etesian.glance.Tile
 import com.bompotis.etesian.glance.Ui
 import com.bompotis.etesian.glance.cards.Card
@@ -60,11 +61,18 @@ class DesktopNews(private val activity: MainActivity) : FrameLayout(activity) {
         addView(row, LayoutParams(-1, -1))
     }
 
-    fun show(stories: List<Story>, cards: List<Card>) {
+    /** The summary of the news, the first thing in the first news pane ([summary]: switched on). */
+    private val summaryView by lazy { SummaryView(activity, compact = true) }
+    private var summary = false
+
+    fun show(stories: List<Story>, cards: List<Card>, summary: Boolean = false) {
         if (cards != this.cards) views.remove(Panes.CARDS)
-        this.stories = stories; this.cards = cards
+        this.stories = stories; this.cards = cards; this.summary = summary
+        if (summary) summaryView.show()
         rebuild()
     }
+
+    fun summaryChanged() { if (summary) summaryView.show() }
 
     /** A story opened (from a list or the search): as a pane after the list it is in. */
     fun openStory(s: Story, list: String? = null) {
@@ -157,7 +165,8 @@ class DesktopNews(private val activity: MainActivity) : FrameLayout(activity) {
         }, LinearLayout.LayoutParams(px(28), -1))
         // the lists' stories, and which one is open
         val panes = b.map { it.key }
-        lists.forEach { (k, list) -> list.show(Grouping.of(stories, k, bySource, panes), open?.lead?.link) }
+        val first = b.firstOrNull { it.kind == Panes.Kind.LIST }?.key
+        lists.forEach { (k, list) -> list.show(Grouping.of(stories, k, bySource, panes), open?.lead?.link, summary && k == first) }
     }
 
     private fun plural(n: Int) = resources.getQuantityString(R.plurals.hidden_panes, n, n)
@@ -220,6 +229,8 @@ class DesktopNews(private val activity: MainActivity) : FrameLayout(activity) {
 
     /** A list pane: stories with a small square picture, the open one marked. */
     private inner class StoryList(val key: String) {
+        /** 1 when the summary stands above the stories. */
+        private var top = 0
         private var items: List<Story> = emptyList()
         private var openLink: String? = null
         val view = RecyclerView(activity).apply {
@@ -228,16 +239,21 @@ class DesktopNews(private val activity: MainActivity) : FrameLayout(activity) {
             (itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
         }
         private val adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-            override fun getItemCount() = items.size
-            override fun onCreateViewHolder(parent: ViewGroup, type: Int) = object : RecyclerView.ViewHolder(storyRow()) {}
-            override fun onBindViewHolder(h: RecyclerView.ViewHolder, i: Int) = bind(h.itemView as LinearLayout, items[i])
+            override fun getItemCount() = top + items.size
+            override fun getItemViewType(i: Int) = if (i < top) 1 else 0
+            override fun onCreateViewHolder(parent: ViewGroup, type: Int) = object : RecyclerView.ViewHolder(if (type == 1) FrameLayout(activity).apply { layoutParams = RecyclerView.LayoutParams(-1, -2) } else storyRow()) {}
+            override fun onBindViewHolder(h: RecyclerView.ViewHolder, i: Int) {
+                if (i >= top) return bind(h.itemView as LinearLayout, items[i - top])
+                (summaryView.parent as? ViewGroup)?.removeView(summaryView)
+                (h.itemView as FrameLayout).addView(summaryView, LayoutParams(-1, -2))
+            }
         }
         init { view.adapter = adapter }
 
-        fun show(stories: List<Story>, open: String?) {
-            val same = stories == items
-            items = stories; openLink = open
-            if (same) adapter.notifyItemRangeChanged(0, items.size) else adapter.notifyDataSetChanged()
+        fun show(stories: List<Story>, open: String?, summary: Boolean) {
+            val same = stories == items && summary == (top == 1)
+            items = stories; openLink = open; top = if (summary) 1 else 0
+            if (same) adapter.notifyItemRangeChanged(top, items.size) else adapter.notifyDataSetChanged()
         }
 
         private fun storyRow() = LinearLayout(activity).apply {

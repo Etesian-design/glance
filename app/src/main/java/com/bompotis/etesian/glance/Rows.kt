@@ -36,6 +36,8 @@ class Rows(
         class ResultRow(val result: Result) : Row()
         class SetupCard(val needs: List<Setup.Need>) : Row()
         class Status(val text: String) : Row()
+        /** The assistant's summary of the news ([SummaryView]). */
+        object Summary : Row()
         /** The cards, where no Etesian launcher shows them (CardsHost): the launcher's tiles above the news (CardStrip). */
         class Cards(val cards: List<com.bompotis.etesian.glance.cards.Card>) : Row()
     }
@@ -47,10 +49,11 @@ class Rows(
     private fun px(dp: Int) = (dp * d).toInt()
 
     fun showNews(stories: List<Story>, refreshing: Boolean, last: Long, missing: List<Setup.Need>,
-                 cards: List<com.bompotis.etesian.glance.cards.Card> = emptyList()) {
+                 cards: List<com.bompotis.etesian.glance.cards.Card> = emptyList(), summary: Boolean = false) {
         rows = buildList {
             if (cards.isNotEmpty()) add(Row.Cards(cards))
             if (missing.isNotEmpty()) add(Row.SetupCard(missing))
+            if (summary) add(Row.Summary)
             if (stories.isEmpty()) add(Row.Status(activity.getString(if (refreshing) R.string.loading_news else R.string.no_news)))
             var section: Section? = null
             stories.forEachIndexed { i, s ->
@@ -73,6 +76,9 @@ class Rows(
         notifyDataSetChanged()
     }
 
+    /** The summary, or what is going on with it, is another. */
+    fun summaryChanged() { rows.indexOf(Row.Summary).takeIf { it >= 0 }?.let { notifyItemChanged(it, Unit) } }
+
     fun openFirst() {
         (rows.firstOrNull { it is Row.ResultRow && !it.result.asks } as? Row.ResultRow)?.let { activity.openResult(it.result) }
     }
@@ -87,7 +93,7 @@ class Rows(
 
     override fun getItemCount() = rows.size
     override fun getItemViewType(position: Int) = when (rows[position]) {
-        is Row.Heading -> 0; is Row.StoryRow -> 1; is Row.ResultRow -> 2; is Row.SetupCard -> 3; is Row.Status -> 4; is Row.Cards -> 5
+        is Row.Heading -> 0; is Row.StoryRow -> 1; is Row.ResultRow -> 2; is Row.SetupCard -> 3; is Row.Status -> 4; is Row.Cards -> 5; Row.Summary -> 6
     }
 
     private class Holder(v: View) : RecyclerView.ViewHolder(v)
@@ -102,6 +108,7 @@ class Rows(
             (parent as? ViewGroup)?.removeView(this)
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+        6 -> SummaryView(activity, compact = false)
         4 -> text(13f, Ui.SECONDARY).apply { gravity = Gravity.CENTER; setPadding(px(16), px(24), px(16), px(24)) }
         else -> LinearLayout(activity).apply {
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -116,6 +123,7 @@ class Rows(
             is Row.ResultRow -> bindResult(h.itemView as LinearLayout, r.result)
             is Row.SetupCard -> bindSetup(h.itemView as LinearLayout, r.needs)
             is Row.Cards -> cardStrip.show(r.cards)
+            Row.Summary -> (h.itemView as SummaryView).show()
         }
     }
 

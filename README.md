@@ -64,6 +64,17 @@ downloaded again in Messaging.
 The choice of stories sits behind `Selection`: Cloud Companion's agents can take it over later without changing the
 app.
 
+### Summary
+
+With an AI assistant set up in Etesian Messaging, Settings → AI → News summary puts a few short points on what matters
+at the top of the news, each with its sources; a tap opens the story. It is off until switched on, and is made when you
+tap Summarise or once a day.
+
+- Glance fetches the articles itself, only on Wi-Fi, and sends the assistant the headlines, sources and first lines of
+  up to 8 stories. Nothing about you is sent. A paid AI service charges for every summary.
+- The model gets no tools. Its answer is shown as plain text; the links are Glance's own, never the model's.
+- The last summary stays readable offline. When a new one cannot be made, a line says why.
+
 ## With the Etesian launcher
 
 Signed with the ROM's platform key, Glance shares a signature permission with the launcher:

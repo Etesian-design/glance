@@ -40,6 +40,6 @@ class NewsJob : JobService() {
     override fun onStopJob(params: JobParameters) = true
 
     class Boot : BroadcastReceiver() {
-        override fun onReceive(ctx: Context, intent: Intent) = schedule(ctx)
+        override fun onReceive(ctx: Context, intent: Intent) { schedule(ctx); SummaryJob.schedule(ctx) }
     }
 }

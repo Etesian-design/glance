@@ -25,6 +25,7 @@ import com.bompotis.etesian.glance.desktop.SearchDropdown
 import com.bompotis.etesian.glance.news.NewsStore
 import com.bompotis.etesian.glance.news.Section
 import com.bompotis.etesian.glance.news.Story
+import com.bompotis.etesian.glance.news.Summaries
 import com.bompotis.etesian.glance.search.AskSource
 import com.bompotis.etesian.glance.search.Assistant
 import com.bompotis.etesian.glance.search.Kind
@@ -58,6 +59,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NewsJob.schedule(this)
+        SummaryJob.schedule(this)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.color(this@MainActivity, Ui.BACKGROUND))
@@ -266,6 +268,7 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && permitShown && query.isNotEmpty()) onQuery(field.text.toString())
+        if (hasFocus && android.os.SystemClock.elapsedRealtime() < allowingUntil) summarise()
     }
 
     /** On a desktop the results drop down under the title bar's search; on the phone they replace the news. */
@@ -273,6 +276,29 @@ class MainActivity : Activity() {
         permitShown = sections.any { s -> s.results.any { it.asks } }
         val dd = dropdown
         if (dd != null && desktop != null) dd.show(sections) else adapter.showResults(sections)
+    }
+
+    // ── The summary of the news (news/Summaries, SummaryView) ───────────────────────────────────────────────────────
+
+    /** Until then, back from Messaging's question about the summary means: go on with it. The question itself waits 2 minutes. */
+    private var allowingUntil = 0L
+    private val summaryChanged: () -> Unit = {
+        if (Summaries.state.step == Summaries.Step.WRITING || Summaries.trouble(this) != null) allowingUntil = 0
+        // switched on or off meanwhile (Settings beside it on a desktop): the news is laid out anew
+        if (Prefs.summary(this) != summaryShown) { if (query.isEmpty() || desktop != null) showNews() }
+        else desktop?.summaryChanged() ?: adapter.summaryChanged()
+    }
+    private var summaryShown = false
+
+    /** Asked for by hand: it goes on when the user leaves Glance meanwhile. */
+    fun summarise() { Summaries.make(this); if (Summaries.busy) SummaryJob.keepAlive(this) }
+
+    fun stopSummary() { allowingUntil = 0; Summaries.stop() }
+
+    /** The row that asks the user to let Glance ask the assistant: Messaging's own question, then the summary. */
+    fun allowSummary(r: com.bompotis.etesian.glance.search.Result) {
+        allowingUntil = android.os.SystemClock.elapsedRealtime() + 130_000
+        open(r.open)
     }
 
     private lateinit var root: LinearLayout
@@ -322,9 +348,10 @@ class MainActivity : Activity() {
     private fun showNews() {
         val stories = NewsStore.stories(this)
         busy(NewsStore.refreshing)
-        desktop?.let { it.show(stories, com.bompotis.etesian.glance.cards.CardsStore.cards(this)); return }
+        summaryShown = Prefs.summary(this)
+        desktop?.let { it.show(stories, com.bompotis.etesian.glance.cards.CardsStore.cards(this), summaryShown); return }
         val cards = if (com.bompotis.etesian.glance.cards.CardsHost.glanceDraws(false, launcher)) com.bompotis.etesian.glance.cards.CardsStore.cards(this) else emptyList()
-        adapter.showNews(stories, NewsStore.refreshing, NewsStore.lastRefresh(this), Setup.missing(this), cards)
+        adapter.showNews(stories, NewsStore.refreshing, NewsStore.lastRefresh(this), Setup.missing(this), cards, summaryShown)
     }
 
     /** A story's long press: the N9 menu, as in every Etesian app. */
@@ -345,6 +372,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         NewsStore.listen(newsChanged)
+        Summaries.listen(summaryChanged)
         NewsStore.refresh(this)
         contentResolver.registerContentObserver(com.bompotis.etesian.glance.cards.CardsStore.URI, false, cardsChanged)
         refreshCards()
@@ -359,6 +387,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         NewsStore.unlisten(newsChanged)
+        Summaries.unlisten(summaryChanged)
         contentResolver.unregisterContentObserver(cardsChanged)
         // Nothing is asked while Glance is away.
         main.removeCallbacks(askRunnable); stopAsking()
@@ -452,6 +481,9 @@ class MainActivity : Activity() {
     fun open(i: Intent) = runCatching { startActivity(i) }
 
     fun openStory(s: Story) { desktop?.let { it.openStory(s); return }; open(Open.article(this, s.lead.link)) }
+
+    /** A story by its link, as [openStory]; it may be gone from the list. */
+    fun openLink(link: String, title: String) { desktop?.let { it.openLink(link, title); return }; open(Open.article(this, link)) }
 
     fun isTop(s: Story) = s.section == Section.TOP
 }

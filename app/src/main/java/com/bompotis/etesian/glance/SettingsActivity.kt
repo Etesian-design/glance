@@ -20,6 +20,7 @@ import com.bompotis.etesian.glance.cards.Follow
 import com.bompotis.etesian.glance.cards.Markets
 import com.bompotis.etesian.glance.cards.Picks
 import com.bompotis.etesian.glance.cards.Sports
+import com.bompotis.etesian.glance.news.Digest
 import com.bompotis.etesian.glance.news.FeedsClient
 import com.bompotis.etesian.glance.news.GoogleNews
 import com.bompotis.etesian.glance.news.Net
@@ -29,10 +30,12 @@ import com.bompotis.etesian.glance.news.OfflineStore
 import com.bompotis.etesian.glance.news.Opml
 import com.bompotis.etesian.glance.news.Subscription
 import com.bompotis.etesian.glance.news.Subscriptions
+import com.bompotis.etesian.glance.news.Summaries
 import com.bompotis.etesian.glance.notifications.NotificationHistory
 import com.bompotis.etesian.glance.search.Assistant
 import com.bompotis.etesian.glance.search.Kind
 import com.bompotis.etesian.glance.search.Messaging
+import com.bompotis.etesian.glance.search.Open
 import com.bompotis.etesian.glance.search.ShortcutsSource
 import com.bompotis.etesian.glance.settings.Kit
 import java.util.concurrent.Executors
@@ -42,7 +45,7 @@ import java.util.concurrent.Executors
  *
  *  Glance ─ On the News screen: Cards › (Teams, Stocks and indices, Exchange rates), News sources ›, Reading ›
  *         ├ Search: What search looks through ›, Search engine, Web suggestions, Clear notification history
- *         └ AI: ask as you type, chats in search, AI assistants (opens Etesian Messaging's settings); one line without Messaging
+ *         └ AI: News summary › (with an assistant set up), ask as you type, chats in search, AI assistants (opens Etesian Messaging's settings); one line without Messaging
  *
  * Every news source has the same place and the same kind of page (Google News, Yahoo News, Etesian Feeds, Web feeds),
  * none on the front page. Pages slide in from the right; Back on the bottom bar goes back a page. The launcher opens a
@@ -77,7 +80,21 @@ class SettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putStringArrayList("stack", stack) }
 
     // As it is now: the user may come back from a system page (a permission), or from the Feeds app.
-    override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app")) reload(); syncFeeds() }
+    override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app")) reload(); syncFeeds(); askAssistant() }
+
+    /** The assistant in Etesian Messaging as it is now, or null while that is not known: the summary is offered only with one. */
+    private var assistant: Assistant.Ready? = null
+
+    private fun askAssistant() {
+        val ctx = applicationContext
+        io.execute {
+            val now = Assistant.ready(Assistant.phone(ctx)) { Open.question(ctx, it, "") }
+            runOnUiThread {
+                val before = assistant; assistant = now
+                if (!isDestroyed && stack.last() in setOf("main", "summary") && (before?.offered != now.offered || before.on != now.on)) reload()
+            }
+        }
+    }
 
     /** The web feeds as they are in Feeds now; the page is drawn again only if that changes it. */
     private fun syncFeeds() {
@@ -159,6 +176,7 @@ class SettingsActivity : AppCompatActivity() {
         "web_feeds" -> webFeeds()
         "keywords" -> keywords()
         "reading" -> reading()
+        "summary" -> summary()
         else -> mainPage()
     }
 
@@ -197,12 +215,47 @@ class SettingsActivity : AppCompatActivity() {
         val messaging = Assistant.pkg(c)
         if (messaging == null) addView(Kit.note(c, s(R.string.ai_in_messaging)))
         else {
+            // switched on, it can always be switched off again
+            if (assistant?.offered == true || Prefs.summary(c)) addView(Kit.row(c, s(R.string.news_summary), when {
+                !Prefs.summary(c) -> s(R.string.off)
+                Prefs.summaryHour(c) < 0 -> s(R.string.summary_when_asked)
+                else -> s(R.string.summary_daily, hour(Prefs.summaryHour(c)))
+            }) { open("summary") })
             addView(Kit.switch(c, s(R.string.ai_ask_as_you_type), s(R.string.ai_ask_as_you_type_summary), Prefs.askAsYouType(c)) { Prefs.setAskAsYouType(c, it) })
             addView(Kit.switch(c, s(R.string.ai_chats_in_search), s(R.string.ai_chats_in_search_summary), Prefs.chatsInSearch(c)) { Prefs.setChatsInSearch(c, it) })
             addView(Kit.row(c, s(R.string.ai_assistants), s(R.string.ai_assistants_summary)) {
                 runCatching { startActivity(Assistant.settingsIntent(messaging)) }.onFailure { toast(s(R.string.ai_settings_unavailable)) }
             })
         }
+    }
+
+    // ── News summary ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    private fun hour(h: Int): String = android.text.format.DateFormat.getTimeFormat(this).format(
+        java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, 0) }.time)
+
+    private fun summary() = scroll(s(R.string.news_summary)) {
+        val c = this@SettingsActivity
+        addView(Kit.switch(c, s(R.string.summary_switch), s(R.string.summary_switch_summary), Prefs.summary(c)) { on ->
+            Prefs.setSummary(c, on); SummaryJob.schedule(c, again = true)
+            if (on) Summaries.changed() else Summaries.forget(c)
+            reload()
+        })
+        if (Prefs.summary(c)) {
+            val at = Prefs.summaryHour(c)
+            fun pick(hour: Int) { Prefs.setSummaryHour(c, hour); SummaryJob.schedule(c, again = true); reload() }
+            addView(Kit.choice(c, s(R.string.summary_when), listOf(s(R.string.summary_when_asked), s(R.string.summary_once_a_day)), if (at < 0) 0 else 1) {
+                pick(if (it == 0) -1 else 7)
+            })
+            if (at >= 0) addView(Kit.choice(c, s(R.string.summary_time), (0..23).map { hour(it) }, at) { pick(it) })
+            if (at >= 0) addView(Kit.note(c, s(R.string.summary_daily_note)))
+        }
+        addView(Kit.header(c, s(R.string.summary_sent)))
+        addView(Kit.note(c, s(R.string.summary_sent_note, Digest.STORIES)))
+        addView(Kit.header(c, s(R.string.summary_cost)))
+        addView(Kit.note(c, s(R.string.summary_cost_note)))
+        assistant?.on?.let { addView(Kit.note(c, s(R.string.summary_made_with, listOf(it.label, it.model).filter { t -> t.isNotEmpty() }.distinct().joinToString(", ")))) }
+        addView(Kit.note(c, s(R.string.summary_right)))
     }
 
     private fun sourcesOn(): List<String> {

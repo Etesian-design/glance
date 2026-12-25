@@ -71,6 +71,21 @@ object Assistant {
         return Enabled(p.pkg, (r["backend"] as? String).orEmpty(), label, (r["model"] as? String).orEmpty(), r["on_phone"] == true)
     }
 
+    /**
+     * Whether the assistant can be asked now: [on] when it can; [permit], the row that asks, when the user has to allow it
+     * first ([Permit]); [denied] when the user does not let Glance ask. None of them: no assistant is set up.
+     */
+    class Ready(val on: Enabled? = null, val permit: Result? = null, val denied: Boolean = false) {
+        /** Something to offer the user. */
+        val offered get() = on != null || permit != null
+    }
+
+    fun ready(phone: Phone, ask: (Kind) -> Intent?): Ready {
+        val p = provider(phone) ?: return Ready()
+        val r = call(phone, p, "enabled") ?: return Ready()
+        return Ready(enabled(p, r), Permit.row(Kind.ASK, p.pkg, r, ask), r[Permit.ACCESS] == "denied")
+    }
+
     /** The Ask row for [query]; or, when the user has to allow the assistant first, the row that asks ([Permit], [ask]). */
     fun askRow(phone: Phone, query: String, ask: (Kind) -> Intent?, open: (Enabled) -> Intent): Result? {
         val q = query.trim()
@@ -84,11 +99,13 @@ object Assistant {
     /**
      * One answer to [question], streamed: [onText] gets each piece on this thread; returns the whole answer. The model
      * gets the one question, and Messaging keeps nothing. Throws an IOException whose message says why, in words for a
-     * person. Stops quietly (returning what came) once [asking] is cancelled.
+     * person. Stops quietly (returning what came) once [asking] is cancelled. [by]: this backend and model, else the
+     * default at that moment.
      */
-    fun answer(phone: Phone, question: String, asking: Asking = Asking(), onText: (String) -> Unit = {}): String {
+    fun answer(phone: Phone, question: String, asking: Asking = Asking(), by: Enabled? = null, onText: (String) -> Unit = {}): String {
         val p = provider(phone) ?: throw IOException("Etesian Messaging is not installed")
-        val a = call(phone, p, "answer", extras = mapOf("text" to question)) ?: throw IOException("Etesian Messaging did not answer")
+        val extras = mapOf("text" to question, "backend" to by?.backend.orEmpty(), "model" to by?.model.orEmpty()).filterValues { it.isNotEmpty() }
+        val a = call(phone, p, "answer", extras = extras) ?: throw IOException("Etesian Messaging did not answer")
         (a["error"] as? String)?.let { throw IOException(it) }
         val request = a["request"] as? String
         val stream = (a["stream"] as? String)?.takeIf { it.startsWith("content://${p.authority}/") } ?: throw IOException("Etesian Messaging did not answer")

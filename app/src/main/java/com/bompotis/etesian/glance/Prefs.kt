@@ -20,6 +20,8 @@ object Prefs {
     const val CAROUSEL = "cards_carousel"
     const val PRIORITIES = "source_priorities"
     const val KEYWORDS = "keywords"
+    const val SUMMARY = "summary"
+    const val SUMMARY_HOUR = "summary_hour"
     const val PANES_BY_SOURCE = "panes_by_source"
     const val PANE_WIDTHS = "pane_widths"
     fun sourceKey(kind: Kind) = "source_${kind.name.lowercase()}"
@@ -73,6 +75,12 @@ object Prefs {
     }.getOrDefault(emptyList())
     fun setKeywords(ctx: Context, k: List<String>) =
         of(ctx).edit().putString(KEYWORDS, org.json.JSONArray(k.map { it.trim() }.filter { it.isNotEmpty() }.distinct()).toString()).apply()
+    /** The assistant's summary at the top of the news; off unless switched on, as it sends the stories to the assistant. */
+    fun summary(ctx: Context) = of(ctx).getBoolean(SUMMARY, false)
+    fun setSummary(ctx: Context, on: Boolean) = of(ctx).edit().putBoolean(SUMMARY, on).apply()
+    /** The hour a summary is made each day (0 to 23), or -1: only when asked. */
+    fun summaryHour(ctx: Context) = of(ctx).getInt(SUMMARY_HOUR, -1).takeIf { it in 0..23 } ?: -1
+    fun setSummaryHour(ctx: Context, hour: Int) = of(ctx).edit().putInt(SUMMARY_HOUR, hour).apply()
     /** On a desktop: a news pane per source (Google News, Yahoo News, Feeds) rather than per category. */
     fun panesBySource(ctx: Context) = of(ctx).getBoolean(PANES_BY_SOURCE, false)
     /** The widths (dp) the user dragged desktop panes to, by pane. */
