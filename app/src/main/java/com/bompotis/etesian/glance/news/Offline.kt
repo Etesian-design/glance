@@ -28,8 +28,6 @@ import java.io.File
 object Offline {
     private const val TAG = "GlanceOffline"
     private const val PER_RUN = 30
-    private const val PAGE_TIMEOUT_MS = 25_000L
-    private const val SETTLE_MS = 1500L
 
     @Volatile var running = false; private set
     private val main = Handler(Looper.getMainLooper())
@@ -43,11 +41,12 @@ object Offline {
         return s.landed.ifEmpty { link } to a
     }
 
-    fun allowedNow(ctx: Context): Boolean {
-        val cm = ctx.getSystemService(ConnectivityManager::class.java)
-        val pm = ctx.getSystemService(PowerManager::class.java)
-        return cm.activeNetwork != null && !cm.isActiveNetworkMetered && !pm.isPowerSaveMode
-    }
+    fun allowedNow(ctx: Context): Boolean =
+        unmetered(ctx) && !ctx.getSystemService(PowerManager::class.java).isPowerSaveMode
+
+    /** On Wi-Fi, or another network that is not paid by use. */
+    fun unmetered(ctx: Context): Boolean =
+        ctx.getSystemService(ConnectivityManager::class.java).let { it.activeNetwork != null && !it.isActiveNetworkMetered }
 
     /** What may be kept: posts of offline subscriptions (and Yahoo's, if switched on); never Google's. */
     fun wanted(articles: List<Article>, offlineFeeds: Set<String>, yahoo: Boolean): List<Article> = articles
@@ -65,71 +64,98 @@ object Offline {
         store.evict()
         if (todo.isEmpty() || !allowedNow(app)) return
         running = true
-        main.post { Run(app, store, todo) { running = false; done() }.next() }
+        val queue = ArrayDeque(todo)
+        main.post {
+            Pages(app, more = { if (allowedNow(app)) queue.removeFirstOrNull() else null }, got = { a, landed, article ->
+                runCatching { store.put(a.link, landed, article) }.onFailure { Log.w(TAG, "save", it) }
+            }, finished = { running = false; done() }).next()
+        }
+    }
+}
+
+/**
+ * Opens articles out of sight, one at a time, and takes the text out with the reader's own extraction ([Reader.EXTRACT]
+ * over Readability). [more] gives the article to open (null: enough), [got] what was found: where the page landed and
+ * the extraction's JSON. A site that answers 403 or 429 is left alone for the rest of the run. [google]: Google News'
+ * links too, waiting for Google's page to pass on to the publisher as the reader does; without it they are not to be
+ * given. Main thread only.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class Pages(private val ctx: Context, private val google: Boolean = false, private val more: () -> Article?,
+            private val got: (Article, landed: String, article: String) -> Unit, private val finished: () -> Unit) {
+    companion object {
+        private const val TAG = "GlanceOffline"
+        private const val PAGE_TIMEOUT_MS = 25_000L
+        private const val SETTLE_MS = 1500L
     }
 
-    private class Run(val ctx: Context, val store: OfflineStore, todo: List<Article>, val finished: () -> Unit) {
-        private val queue = ArrayDeque(todo)
-        private val blocked = HashSet<String>()
-        private var current: Article? = null
-        private var landed = ""
-        private var token = 0
-        private val script by lazy { ctx.assets.open("readability/Readability.js").reader().use { it.readText() } }
-        @SuppressLint("SetJavaScriptEnabled")
-        private val web = WebView(ctx).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.blockNetworkImage = true
-            settings.mediaPlaybackRequiresUserGesture = true
-            settings.javaScriptCanOpenWindowsAutomatically = false
-            layout(0, 0, 1080, 2000)
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) =
-                    r.url.scheme != "http" && r.url.scheme != "https"
-                override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, resp: WebResourceResponse) {
-                    if (r.isForMainFrame && (resp.statusCode == 403 || resp.statusCode == 429)) {
-                        blocked += host(r.url.toString()); Log.i(TAG, "${resp.statusCode} from ${r.url.host}: backing off")
-                        skip()
-                    }
-                }
-                override fun onPageFinished(v: WebView, url: String) {
-                    if (current == null || url == "about:blank") return
-                    landed = url
-                    val t = token
-                    main.postDelayed({ if (t == token) extract() }, SETTLE_MS)
+    private val main = Handler(Looper.getMainLooper())
+    private val blocked = HashSet<String>()
+    private var current: Article? = null
+    private var landed = ""
+    private var token = 0
+    /** Google asked about its cookies, which only the user can answer (in the reader): its links lead nowhere until then. */
+    var consent = false; private set
+    private val script by lazy { ctx.assets.open("readability/Readability.js").reader().use { it.readText() } }
+    private val web = WebView(ctx).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.blockNetworkImage = true
+        settings.mediaPlaybackRequiresUserGesture = true
+        settings.javaScriptCanOpenWindowsAutomatically = false
+        layout(0, 0, 1080, 2000)
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) =
+                r.url.scheme != "http" && r.url.scheme != "https"
+            override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, resp: WebResourceResponse) {
+                if (r.isForMainFrame && (resp.statusCode == 403 || resp.statusCode == 429)) {
+                    blocked += host(r.url.toString()); Log.i(TAG, "${resp.statusCode} from ${r.url.host}: backing off")
+                    skip()
                 }
             }
-        }
-
-        private fun host(u: String) = Uri.parse(u).host.orEmpty().removePrefix("www.")
-
-        fun next() {
-            token++
-            current = null
-            if (!allowedNow(ctx)) queue.clear()
-            var a: Article? = null
-            while (queue.isNotEmpty() && a == null) queue.removeFirst().takeIf { host(it.link) !in blocked }?.let { a = it }
-            val art = a ?: run { web.destroy(); finished(); return }
-            current = art; landed = art.link
-            val t = token
-            main.postDelayed({ if (t == token) skip() }, PAGE_TIMEOUT_MS)
-            web.loadUrl(art.link)
-        }
-
-        private fun skip() { web.stopLoading(); main.post { next() } }
-
-        private fun extract() {
-            val a = current ?: return
-            val t = token
-            web.evaluateJavascript(script + "\n" + Reader.EXTRACT) { raw ->
-                if (t != token) return@evaluateJavascript
-                val parsed = Reader.parse(raw)
-                if (parsed != null && parsed.length >= ReaderActivity.MIN_ARTICLE) {
-                    runCatching { store.put(a.link, landed, org.json.JSONTokener(raw).nextValue() as String) }
-                        .onFailure { Log.w(TAG, "save", it) }
+            override fun onPageFinished(v: WebView, url: String) {
+                if (current == null || url == "about:blank") return
+                if (google && host(url).startsWith("consent.")) {
+                    consent = true; blocked += "news.google.com"
+                    skip(); return
                 }
-                skip()
+                if (google && host(url) == "news.google.com") return
+                landed = url
+                val t = token
+                main.postDelayed({ if (t == token) extract() }, SETTLE_MS)
             }
+        }
+    }
+
+    private fun host(u: String) = Uri.parse(u).host.orEmpty().removePrefix("www.")
+
+    /** Starts, and goes on to the next article. */
+    fun next() {
+        token++
+        current = null
+        var a = more()
+        while (a != null && host(a.link) in blocked) a = more()
+        val art = a ?: run { web.destroy(); finished(); return }
+        current = art; landed = art.link
+        val t = token
+        main.postDelayed({ if (t == token) skip() }, PAGE_TIMEOUT_MS)
+        web.loadUrl(art.link)
+    }
+
+    /** Ends the run where it is; [finished] is not called. */
+    fun stop() { token++; current = null; web.stopLoading(); web.destroy() }
+
+    private fun skip() { val t = token; web.stopLoading(); main.post { if (t == token) next() } }
+
+    private fun extract() {
+        val a = current ?: return
+        val t = token
+        web.evaluateJavascript(script + "\n" + Reader.EXTRACT) { raw ->
+            if (t != token) return@evaluateJavascript
+            val parsed = Reader.parse(raw)
+            if (parsed != null && parsed.length >= ReaderActivity.MIN_ARTICLE)
+                runCatching { org.json.JSONTokener(raw).nextValue() as String }.getOrNull()?.let { got(a, landed, it) }
+            skip()
         }
     }
 }
