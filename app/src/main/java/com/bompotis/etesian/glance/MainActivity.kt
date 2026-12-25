@@ -292,7 +292,12 @@ class MainActivity : Activity() {
         setOnClickListener { onTap() }
     }
 
-    private fun refresh() { NewsStore.refresh(this, force = true); refreshCards(force = true); showNews() }
+    /** Refresh and the pull: the news and the cards are fetched anew. While a search is shown it stays, and runs again. */
+    private fun refresh() {
+        NewsStore.refresh(this, force = true); refreshCards(force = true)
+        if (query.isEmpty() || desktop != null) showNews()
+        if (query.isNotEmpty()) { busy(NewsStore.refreshing); onQuery(field.text.toString()) }
+    }
 
     // Cards: the Etesian launcher refreshes them for its News screen; where Glance draws them (CardsHost) it does it itself.
     private val launcher by lazy { com.bompotis.etesian.glance.cards.CardsHost.launcherInstalled(this, intent.getBooleanExtra("debug_no_launcher", false)) }
