@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
 /**
  * The summary of the news (Settings → News summary; off unless switched on). Glance gets the text of the first stories
  * itself: what is kept for reading offline, else the article, opened as the reader opens it and only on Wi-Fi, else the
- * feed's own words. It sends them to the assistant in Etesian Messaging ([Digest]) and keeps the last summary in a file,
+ * feed's own words. It sends them to an agent in Etesian Messaging ([Digest]) and keeps the last summary in a file,
  * so it can be read offline. What went wrong is kept beside it, in words, and never replaces it or the news.
  *
  * Called from the main thread.
@@ -34,14 +34,14 @@ object Summaries {
     /** A feed's own words are used when there are at least this many letters. */
     private const val MIN_FEED_TEXT = 80
 
-    /** What is going on: [READING] the stories ([done] of [of]), [WRITING]: waiting for the assistant, [by]. */
+    /** What is going on: [READING] the stories ([done] of [of]), [WRITING]: waiting for the agent, [by]. */
     class State(val step: Step, val done: Int = 0, val of: Int = 0, val by: String = "")
     enum class Step { IDLE, READING, WRITING }
 
     /** Why there is no new summary: [words]; [asks]: the Messaging that wants the user's yes first (its package), else "". */
     data class Trouble(val words: String, val asks: String = "")
 
-    /** The file, one write after another; the assistant is waited for elsewhere. */
+    /** The file, one write after another; the agent is waited for elsewhere. */
     private val io = Executors.newSingleThreadExecutor()
     private val asker = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
@@ -137,7 +137,7 @@ object Summaries {
         private fun failed(id: Int, vararg a: Any) = failed(Trouble(ctx.getString(id, *a)))
 
         fun start() = asker.execute {
-            val ready = Assistant.ready(Assistant.phone(ctx)) { Open.question(ctx, it, "") }
+            val ready = Assistant.ready(Assistant.phone(ctx), Prefs.summaryAgent(ctx)) { Open.question(ctx, it, "") }
             val on = ready.on
             val stories = if (on == null) emptyList() else NewsStore.stories(ctx).take(LOOK)
             val kept = stories.indices.mapNotNull { i -> kept(stories[i])?.let { i to it } }
@@ -204,7 +204,7 @@ object Summaries {
             Log.i(TAG, "asking ${on.label} about ${chosen.size} stories")
             set(State(Step.WRITING, by = on.label))
             asker.execute {
-                val r = try { kotlin.Result.success(Digest.make(Assistant.phone(ctx), on, chosen, asking)) } catch (e: IOException) { kotlin.Result.failure(e) }
+                val r = try { kotlin.Result.success(Digest.make(Assistant.phone(ctx), on, chosen, asking, ctx.getString(R.string.summary_title, chosen.size))) } catch (e: IOException) { kotlin.Result.failure(e) }
                 main.post {
                     if (!live) return@post
                     val s = r.getOrNull()

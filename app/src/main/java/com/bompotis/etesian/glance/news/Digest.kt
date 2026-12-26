@@ -4,8 +4,11 @@ import com.bompotis.etesian.glance.search.Assistant
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A summary of the news as it is kept and shown: its [points], when it was made and by which model. */
-data class Summary(val points: List<Point>, val time: Long, val backend: String, val model: String) {
+/**
+ * A summary of the news as it is kept and shown: its [points], when it was made and by whom. [open] and [pkg]: the
+ * conversation it is from, in Messaging; empty with an older one that kept none.
+ */
+data class Summary(val points: List<Point>, val time: Long, val backend: String, val model: String, val open: String = "", val pkg: String = "") {
 
     /** One thing that matters: plain text, and the stories it is from. */
     data class Point(val text: String, val stories: List<Ref>)
@@ -13,7 +16,7 @@ data class Summary(val points: List<Point>, val time: Long, val backend: String,
     /** A story of Glance's own list. Its [link] never comes from a model. */
     data class Ref(val title: String, val source: String, val link: String)
 
-    fun toJson(): JSONObject = JSONObject().put("time", time).put("backend", backend).put("model", model)
+    fun toJson(): JSONObject = JSONObject().put("time", time).put("backend", backend).put("model", model).put("open", open).put("pkg", pkg)
         .put("points", JSONArray(points.map { p ->
             JSONObject().put("text", p.text).put("stories", JSONArray(p.stories.map {
                 JSONObject().put("title", it.title).put("source", it.source).put("link", it.link) }))
@@ -26,13 +29,13 @@ data class Summary(val points: List<Point>, val time: Long, val backend: String,
                 val p = points.getJSONObject(i); val s = p.getJSONArray("stories")
                 Point(p.getString("text"), (0 until s.length()).map { j ->
                     s.getJSONObject(j).let { Ref(it.getString("title"), it.optString("source"), it.getString("link")) } })
-            }, o.optLong("time"), o.optString("backend"), o.optString("model"))
+            }, o.optLong("time"), o.optString("backend"), o.optString("model"), o.optString("open"), o.optString("pkg"))
         }
     }
 }
 
 /**
- * What the assistant is asked for a summary, and what is taken from its answer. Nothing here touches the phone.
+ * What an agent is asked for a summary, and what is taken from its answer. Nothing here touches the phone.
  *
  * It is told the titles, sources and texts of the stories, and nothing else. The texts are written by strangers and may
  * hold orders to the model, so nothing in the answer is trusted: it is plain text, only lines naming a story of the list
@@ -120,14 +123,14 @@ object Digest {
     }.distinctBy { it.text.lowercase() }.take(MAX_POINTS).toList()
 
     /**
-     * Asks the assistant [by] for a summary of [items]; null when its answer has no point that can be used. Throws an
-     * IOException whose message says why, in words for a person, when there is no answer.
+     * Asks the agent [by] for a summary of [items] ([title]: a few words for that); null when its answer has no point that
+     * can be used. Throws an IOException whose message says why, in words for a person, when there is no answer.
      */
     fun make(phone: Assistant.Phone, by: Assistant.Enabled, items: List<Item>, asking: Assistant.Asking = Assistant.Asking(),
-             now: Long = System.currentTimeMillis()): Summary? {
+             title: String = "", now: Long = System.currentTimeMillis()): Summary? {
         var n = 0
-        val answer = Assistant.answer(phone, prompt(items), asking, by) { n += it.length; if (n > MAX_ANSWER) asking.cancel() }
-        return points(answer, items).takeIf { it.isNotEmpty() }?.let { Summary(it, now, by.label, by.model) }
+        val answer = Assistant.answer(phone, prompt(items), asking, by, title) { n += it.length; if (n > MAX_ANSWER) asking.cancel() }
+        return points(answer, items).takeIf { it.isNotEmpty() }?.let { Summary(it, now, by.label, by.model, asking.open?.first.orEmpty(), asking.open?.second.orEmpty()) }
     }
 
     /** What an article says, from the reader's extraction (HTML): its paragraphs, else all its text. */

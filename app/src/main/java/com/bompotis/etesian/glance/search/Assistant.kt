@@ -11,11 +11,12 @@ import java.io.IOException
 import java.io.InputStream
 
 /**
- * The AI assistant, which lives in Etesian Messaging: Glance keeps no backend, key or chat of its own and asks through
- * Messaging's agents API (Messaging's docs/agents-api.md). Messaging defines the signature permission [PERMISSION]:
+ * The user's agents, which live in Etesian Messaging: Glance keeps no service, key or chat of its own and asks through
+ * Messaging's agents API (Messaging's docs/agents-api.md). What it asks, and the answer, stand in a conversation there
+ * of Glance, the agent and the user; an older Messaging keeps nothing and has no names to choose from. Messaging defines the signature permission [PERMISSION]:
  * Glance holds it when both are signed with one key (the Etesian app key, or the ROM's). Messaging is found as for
  * message search ([Messaging]): its provider's authority is its application id and ".agents", looked for under both
- * of its ids ([AUTHORITIES]), and only a trusted one is asked. Without Messaging there is no assistant: no Ask row,
+ * of its ids ([AUTHORITIES]), and only a trusted one is asked. Without Messaging there is no agent: no Ask row,
  * no chats in search, nothing sent anywhere.
  */
 object Assistant {
@@ -25,13 +26,19 @@ object Assistant {
     const val ACTION_CHAT = "com.bompotis.etesian.messaging.AI_CHAT"
     const val ACTION_SETTINGS = "com.bompotis.etesian.messaging.AI_SETTINGS"
 
-    /** The assistant as set up in Messaging: its default backend, by name. [onPhone]: a model run on the phone itself. */
+    /** An agent of the user's: all an app gets to know. */
+    data class Agent(val id: String, val name: String)
+
+    /** The agent that answers, by name ([backend]: its id). [onPhone]: a model run on the phone itself. */
     data class Enabled(val pkg: String, val backend: String, val label: String, val model: String, val onPhone: Boolean)
 
     /** One answer being read: [cancel] stops it from any thread (Messaging drops its request to the model). */
     class Asking {
         @Volatile var cancelled = false
             private set
+        /** The conversation in Messaging where question and answer stand, and Messaging's package; null when it keeps none. */
+        @Volatile var open: Pair<String, String>? = null
+            internal set
         @Volatile internal var stop: (() -> Unit)? = null
         fun cancel() { cancelled = true; stop?.let { s -> runCatching { s() } } }
     }
@@ -59,34 +66,42 @@ object Assistant {
         Log.d(TAG, "$method failed: $e"); null
     }
 
-    /** The assistant, when Messaging is there and a backend is set up in it; else null. */
+    /** The agent that answers, when Messaging is there and one is set up in it; else null. */
     fun enabled(phone: Phone): Enabled? {
         val p = provider(phone) ?: return null
         return enabled(p, call(phone, p, "enabled") ?: return null)
     }
 
+    /** The agents that can be asked; null when Messaging does not say (an older one, or it does not let Glance ask). */
+    fun agents(phone: Phone): List<Agent>? {
+        val r = call(phone, provider(phone) ?: return null, "agents") ?: return null
+        val names = r["names"] as? Array<*> ?: return null
+        return (r["agents"] as? Array<*>)?.mapIndexedNotNull { i, id -> (id as? String)?.let { Agent(it, names.getOrNull(i) as? String ?: return@mapIndexedNotNull null) } }
+    }
+
     private fun enabled(p: Messaging.Provider, r: Map<String, Any?>): Enabled? {
         if (r["enabled"] != true) return null
-        val label = (r["backend_label"] as? String).orEmpty().ifBlank { "the assistant" }
+        val label = (r["backend_label"] as? String).orEmpty().ifBlank { "your agent" }
         return Enabled(p.pkg, (r["backend"] as? String).orEmpty(), label, (r["model"] as? String).orEmpty(), r["on_phone"] == true)
     }
 
     /**
-     * Whether the assistant can be asked now: [on] when it can; [permit], the row that asks, when the user has to allow it
-     * first ([Permit]); [denied] when the user does not let Glance ask. None of them: no assistant is set up.
+     * Whether an agent can be asked now: [on] when it can; [permit], the row that asks, when the user has to allow it
+     * first ([Permit]); [denied] when the user does not let Glance ask. None of them: no agent is set up.
      */
     class Ready(val on: Enabled? = null, val permit: Result? = null, val denied: Boolean = false) {
         /** Something to offer the user. */
         val offered get() = on != null || permit != null
     }
 
-    fun ready(phone: Phone, ask: (Kind) -> Intent?): Ready {
+    /** [agent]: the one to be asked; the user's main one when that is empty, or gone. */
+    fun ready(phone: Phone, agent: String = "", ask: (Kind) -> Intent?): Ready {
         val p = provider(phone) ?: return Ready()
-        val r = call(phone, p, "enabled") ?: return Ready()
+        val r = call(phone, p, "enabled", extras = if (agent.isEmpty()) emptyMap() else mapOf("backend" to agent)) ?: return Ready()
         return Ready(enabled(p, r), Permit.row(Kind.ASK, p.pkg, r, ask), r[Permit.ACCESS] == "denied")
     }
 
-    /** The Ask row for [query]; or, when the user has to allow the assistant first, the row that asks ([Permit], [ask]). */
+    /** The Ask row for [query]; or, when the user has to allow it first, the row that asks ([Permit], [ask]). */
     fun askRow(phone: Phone, query: String, ask: (Kind) -> Intent?, open: (Enabled) -> Intent): Result? {
         val q = query.trim()
         if (q.isEmpty()) return null
@@ -98,16 +113,20 @@ object Assistant {
 
     /**
      * One answer to [question], streamed: [onText] gets each piece on this thread; returns the whole answer. The model
-     * gets the one question, and Messaging keeps nothing. Throws an IOException whose message says why, in words for a
-     * person. Stops quietly (returning what came) once [asking] is cancelled. [by]: this backend and model, else the
-     * default at that moment.
+     * gets the one question, and nothing said before. Throws an IOException whose message says why, in words for a
+     * person. Stops quietly (returning what came) once [asking] is cancelled. [by]: this agent, else the user's main one.
+     * [title]: a few words for a long question, which stand for it in Messaging. [typing]: the user has not finished
+     * writing it, so Messaging keeps neither it nor the answer.
      */
-    fun answer(phone: Phone, question: String, asking: Asking = Asking(), by: Enabled? = null, onText: (String) -> Unit = {}): String {
+    fun answer(phone: Phone, question: String, asking: Asking = Asking(), by: Enabled? = null, title: String = "", typing: Boolean = false,
+               onText: (String) -> Unit = {}): String {
         val p = provider(phone) ?: throw IOException("Etesian Messaging is not installed")
-        val extras = mapOf("text" to question, "backend" to by?.backend.orEmpty(), "model" to by?.model.orEmpty()).filterValues { it.isNotEmpty() }
+        val extras = mapOf("text" to question, "backend" to by?.backend.orEmpty(), "model" to by?.model.orEmpty(),
+            "title" to title, "typing" to if (typing) "true" else "").filterValues { it.isNotEmpty() }
         val a = call(phone, p, "answer", extras = extras) ?: throw IOException("Etesian Messaging did not answer")
         (a["error"] as? String)?.let { throw IOException(it) }
         val request = a["request"] as? String
+        asking.open = (a["open"] as? String)?.takeIf { it.isNotBlank() }?.let { it to p.pkg }
         val stream = (a["stream"] as? String)?.takeIf { it.startsWith("content://${p.authority}/") } ?: throw IOException("Etesian Messaging did not answer")
         asking.stop = { call(phone, p, "cancel", request) }
         if (asking.cancelled) { asking.stop?.invoke(); return "" }
@@ -130,7 +149,7 @@ object Assistant {
         return out.toString()
     }
 
-    /** Keeps a finished [question] and [answer] as a chat in Messaging; the intent URI that opens it, or null. */
+    /** Keeps a finished [question] and [answer] in Messaging; the intent URI that opens them there, or null. */
     fun save(phone: Phone, question: String, answer: String, backend: String, model: String): Pair<String, String>? {
         val p = provider(phone) ?: return null
         val r = call(phone, p, "save", extras = mapOf("question" to question, "answer" to answer, "backend" to backend, "model" to model)) ?: return null
@@ -158,16 +177,16 @@ object Assistant {
         }.take(limit) + listOfNotNull(Permit.row(Kind.CHAT, p.pkg, answer.extras, ask))
     }
 
-    /** Messaging's chat screen with [prompt] sent at once as a new chat (the Ask row tapped before any answer). */
+    /** Messaging's conversation screen with [prompt] sent at once (the Ask row tapped before any answer). */
     fun askIntent(pkg: String, prompt: String, backend: String): Intent =
         Intent(ACTION_CHAT).setPackage(pkg).putExtra("prompt", prompt).apply { if (backend.isNotEmpty()) putExtra("backend", backend) }
 
-    /** Messaging's "AI assistants" settings: the backends, their keys, the models. */
+    /** Messaging's settings of the agents: what each is for, the services they run on and their keys. */
     fun settingsIntent(pkg: String): Intent = Intent(ACTION_SETTINGS).setPackage(pkg)
 
     // ---- the real phone ----
 
-    /** Whether there is an assistant to ask: a trusted Messaging with the agents API that lets Glance in. */
+    /** Whether there may be an agent to ask: a trusted Messaging with the agents API that lets Glance in. */
     fun available(ctx: Context): Boolean = pkg(ctx) != null
 
     /** That Messaging's package, or null. */
@@ -196,7 +215,7 @@ object Assistant {
     }
 }
 
-/** Earlier chats with the assistant whose messages hold what is typed (Settings → Chats in search); from 3 letters. */
+/** Conversations with agents whose messages hold what is typed (Settings → Chats in search); from 3 letters. */
 object ChatsSource : Source {
     override val kind = Kind.CHAT
     override fun available(ctx: Context) = com.bompotis.etesian.glance.Prefs.chatsInSearch(ctx) && Assistant.available(ctx)
@@ -204,7 +223,7 @@ object ChatsSource : Source {
         Assistant.chats(Assistant.phone(ctx), query, limit, { Open.question(ctx, it, query.trim()) }) { uri, pkg -> Messaging.open(ctx, uri, pkg) }
 }
 
-/** "Ask Claude": the query as a new chat with Messaging's default backend; only once one is set up there. */
+/** "Ask Claude": the query sent to the user's main agent, in Messaging; only once there is one. */
 object AskSource : Source {
     override val kind = Kind.ASK
     override fun available(ctx: Context) = Assistant.available(ctx)

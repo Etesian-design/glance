@@ -45,7 +45,7 @@ import java.util.concurrent.Executors
  *
  *  Glance ─ On the News screen: Cards › (Teams, Stocks and indices, Exchange rates), News sources ›, Reading ›
  *         ├ Search: What search looks through ›, Search engine, Web suggestions, Clear notification history
- *         └ AI: News summary › (with an assistant set up), ask as you type, chats in search, AI assistants (opens Etesian Messaging's settings); one line without Messaging
+ *         └ AI: News summary › (with an agent set up), ask as you type, chats in search, Agents (opens Etesian Messaging's settings); one line without Messaging
  *
  * Every news source has the same place and the same kind of page (Google News, Yahoo News, Etesian Feeds, Web feeds),
  * none on the front page. Pages slide in from the right; Back on the bottom bar goes back a page. The launcher opens a
@@ -82,16 +82,20 @@ class SettingsActivity : AppCompatActivity() {
     // As it is now: the user may come back from a system page (a permission), or from the Feeds app.
     override fun onResume() { super.onResume(); if (stack.last() in setOf("main", "search_in", "news", "feeds_app")) reload(); syncFeeds(); askAssistant() }
 
-    /** The assistant in Etesian Messaging as it is now, or null while that is not known: the summary is offered only with one. */
+    /** The user's main agent in Etesian Messaging as it is now, or null while that is not known: the summary is offered only with one. */
     private var assistant: Assistant.Ready? = null
+    /** The agents there are to choose from; null: Messaging does not say. */
+    private var agents: List<Assistant.Agent>? = null
 
     private fun askAssistant() {
         val ctx = applicationContext
         io.execute {
             val now = Assistant.ready(Assistant.phone(ctx)) { Open.question(ctx, it, "") }
+            val all = if (now.on == null) null else Assistant.agents(Assistant.phone(ctx))
             runOnUiThread {
                 val before = assistant; assistant = now
-                if (!isDestroyed && stack.last() in setOf("main", "summary") && (before?.offered != now.offered || before.on != now.on)) reload()
+                val changed = all != agents; agents = all
+                if (!isDestroyed && stack.last() in setOf("main", "summary") && (changed || before?.offered != now.offered || before.on != now.on)) reload()
             }
         }
     }
@@ -209,7 +213,7 @@ class SettingsActivity : AppCompatActivity() {
             }))
         })
 
-        // The assistant is Etesian Messaging's (search/Assistant): Glance keeps its own two switches, and points at
+        // The agents are Etesian Messaging's (search/Assistant): Glance keeps its own two switches, and points at
         // Messaging for the rest. Without Messaging, one line says so.
         addView(Kit.header(c, s(R.string.ai)))
         val messaging = Assistant.pkg(c)
@@ -250,11 +254,25 @@ class SettingsActivity : AppCompatActivity() {
             if (at >= 0) addView(Kit.choice(c, s(R.string.summary_time), (0..23).map { hour(it) }, at) { pick(it) })
             if (at >= 0) addView(Kit.note(c, s(R.string.summary_daily_note)))
         }
+        val main = assistant?.on
+        val all = agents.orEmpty()
+        if (main != null && all.isNotEmpty()) {
+            val chosen = Prefs.summaryAgent(c)
+            val gone = chosen.isNotEmpty() && all.none { it.id == chosen }
+            val by = all.indexOfFirst { it.id == chosen }.takeIf { it >= 0 } ?: all.indexOfFirst { it.id == main.backend }.coerceAtLeast(0)
+            val names = all.map { it.name }
+            addView(Kit.row(c, s(R.string.summary_by), names[by], chevron = false) {
+                // none is ticked when the one chosen is gone, so that the main one can be chosen too
+                Kit.Sheet.choose(c, s(R.string.summary_by), names, if (gone) -1 else by) { Prefs.setSummaryAgent(c, all[it].id); reload() }
+            })
+            if (gone) addView(Kit.note(c, s(R.string.summary_by_gone, main.label)))
+        }
         addView(Kit.header(c, s(R.string.summary_sent)))
         addView(Kit.note(c, s(R.string.summary_sent_note, Digest.STORIES)))
+        if (all.isNotEmpty()) addView(Kit.note(c, s(R.string.summary_kept_note)))
         addView(Kit.header(c, s(R.string.summary_cost)))
         addView(Kit.note(c, s(R.string.summary_cost_note)))
-        assistant?.on?.let { addView(Kit.note(c, s(R.string.summary_made_with, listOf(it.label, it.model).filter { t -> t.isNotEmpty() }.distinct().joinToString(", ")))) }
+        if (all.isEmpty()) main?.let { addView(Kit.note(c, s(R.string.summary_made_with, listOf(it.label, it.model).filter { t -> t.isNotEmpty() }.distinct().joinToString(", ")))) }
         addView(Kit.note(c, s(R.string.summary_right)))
     }
 

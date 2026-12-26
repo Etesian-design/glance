@@ -16,7 +16,8 @@ import com.bompotis.etesian.glance.news.Summary
 /**
  * The summary at the top of the news ([Summaries]): on the phone the first row of the list, on a desktop the first of the
  * first news pane ([compact]: the smaller type of a pane). Its points as plain text, never as links: a tap opens the
- * point's story by the link Glance has for it. Under them when it was made and by which model; what is going on, or went
+ * point's story by the link Glance has for it. Under them when it was made and by which agent, which opens
+ * their conversation in Messaging; what is going on, or went
  * wrong, is a line of words above them.
  */
 @SuppressLint("ViewConstructor")
@@ -59,7 +60,13 @@ class SummaryView(private val activity: MainActivity, private val compact: Boole
         if (!busy) Summaries.permit(activity)?.let { r -> addView(permit(r)) }
 
         last?.points?.forEach { addView(point(it)) }
-        last?.let { addView(text(if (compact) 11.5f else 12.5f, Ui.SECONDARY).apply { text = made(it); setPadding(px(16), px(8), px(16), px(6)) }) }
+        last?.let { addView(text(if (compact) 11.5f else 12.5f, Ui.SECONDARY).apply {
+            text = made(it); setPadding(px(16), px(8), px(16), px(8))
+            if (it.open.isNotEmpty()) {
+                setTextColor(Ui.color(activity, Ui.ACCENT)); minHeight = px(if (compact) 36 else 48); gravity = Gravity.CENTER_VERTICAL; background = ripple()
+                setOnClickListener { _ -> activity.openConversation(it) }
+            }
+        }) }
         if (compact) addView(View(activity).apply { setBackgroundColor(Ui.color(activity, Ui.DIVIDER)) },
             LayoutParams(LayoutParams.MATCH_PARENT, maxOf(1, px(1) / 2)).apply { topMargin = px(4); bottomMargin = px(4) })
     }
@@ -87,11 +94,11 @@ class SummaryView(private val activity: MainActivity, private val compact: Boole
         setOnClickListener { activity.allowSummary(r) }
     }
 
-    /** "07:02 · Claude, claude-sonnet"; with the day when it is not today's. */
+    /** "07:02 · News editor"; with the day when it is not today's. An older Messaging has no agents: "07:02 · Claude, claude-sonnet". */
     private fun made(s: Summary): String {
         val day = if (DateUtils.isToday(s.time)) 0 else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
         return activity.getString(R.string.summary_made, DateUtils.formatDateTime(activity, s.time, DateUtils.FORMAT_SHOW_TIME or day),
-            listOf(s.backend, s.model).filter { it.isNotEmpty() }.distinct().joinToString(", "))
+            listOf(s.backend, if (s.open.isEmpty()) s.model else "").filter { it.isNotEmpty() }.distinct().joinToString(", "))
     }
 
     private fun text(size: Float, color: Int, bold: Boolean = false) = TextView(activity).apply {

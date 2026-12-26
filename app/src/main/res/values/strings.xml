@@ -235,11 +235,11 @@
 
     <!-- AI -->
     <string name="ai">AI</string>
-    <string name="ai_assistants">AI assistants</string>
+    <string name="ai_assistants">Agents</string>
     <string name="ai_ask_as_you_type">Ask as you type</string>
-    <string name="ai_ask_as_you_type_summary">A short answer shows while you type a question (3 words, or ending in ?). What you type is sent to the default backend.</string>
+    <string name="ai_ask_as_you_type_summary">A short answer shows while you type a question (3 words, or ending in ?). What you type is sent to your main agent.</string>
     <string name="ai_chats_in_search">Chats in search</string>
-    <string name="ai_chats_in_search_summary">Search looks through your earlier chats (kept on the phone)</string>
+    <string name="ai_chats_in_search_summary">Search looks through your conversations with agents (kept on the phone)</string>
     <!-- On this phone (ai/Local.kt, ai/ModelJob.kt) -->
     <!-- Cloud Companion (ai/CloudCompanion.kt) -->
     <!-- Glance on a desktop (desktop/) -->
@@ -258,15 +258,19 @@
         <item quantity="one">%d pane</item>
         <item quantity="other">%d panes</item>
     </plurals>
-    <string name="ai_in_messaging">The assistant is part of Etesian Messaging</string>
-    <string name="ai_assistants_summary">Backends, keys and models, in Etesian Messaging</string>
+    <string name="ai_in_messaging">Agents are part of Etesian Messaging</string>
+    <string name="ai_assistants_summary">Who they are, what they are for and what they run on, in Etesian Messaging</string>
     <string name="ai_settings_unavailable">Etesian Messaging could not be opened</string>
     <!-- The summary of the news (news/Summaries.kt) -->
     <string name="summary">Summary</string>
     <string name="news_summary">News summary</string>
     <string name="summary_switch">Summary on top of the news</string>
-    <string name="summary_switch_summary">A few short points on what matters, written by your AI assistant</string>
+    <string name="summary_switch_summary">A few short points on what matters, written by one of your agents</string>
     <string name="summary_made_with">Written by %1$s, chosen in Etesian Messaging</string>
+    <string name="summary_by">Written by</string>
+    <string name="summary_by_gone">The agent you chose can\'t be asked any more. %1$s, your main agent, writes it now.</string>
+    <!-- What the agent is asked, in Messaging's conversation; %1$d is 3 or more -->
+    <string name="summary_title">Summarise %1$d news stories</string>
     <string name="summary_when">When</string>
     <string name="summary_when_asked">Only when I ask</string>
     <string name="summary_once_a_day">Once a day</string>
@@ -274,10 +278,11 @@
     <string name="summary_daily">Every day at %1$s</string>
     <string name="summary_daily_note">On Wi-Fi: without it at that hour, as soon as the phone is on Wi-Fi again.</string>
     <string name="summary_sent">What is sent</string>
-    <string name="summary_sent_note">Glance fetches the articles itself and sends the assistant only the headlines, sources and first lines of up to %1$d stories from the top of your news, your own feeds included. Nothing about you is sent: not where you are, what you search for or what you have read. Instructions you gave the assistant in Etesian Messaging go along, as with everything it is asked.</string>
+    <string name="summary_sent_note">Glance fetches the articles itself and sends the agent only the headlines, sources and first lines of up to %1$d stories from the top of your news, your own feeds included. Nothing about you is sent: not where you are, what you search for or what you have read. What you wrote in Etesian Messaging about what the agent is for goes along, as with everything it is asked.</string>
+    <string name="summary_kept_note">All that is sent, and the answer, is in Etesian Messaging, in the conversation of Glance and the agent. A tap on the line under the summary opens it.</string>
     <string name="summary_cost">Cost</string>
     <string name="summary_cost_note">A paid AI service charges for every summary. A model on this phone or on your own computer costs nothing.</string>
-    <string name="summary_right">The assistant can be wrong. Tap a point to read its story.</string>
+    <string name="summary_right">An agent can be wrong. Tap a point to read its story.</string>
     <string name="summarise">Summarise</string>
     <string name="summarise_again">Summarise again</string>
     <string name="summary_stop">Stop</string>
@@ -285,8 +290,8 @@
     <string name="summary_reading_first">Reading the stories…</string>
     <string name="summary_writing">%1$s is writing…</string>
     <string name="summary_made">%1$s · %2$s</string>
-    <string name="summary_denied">Etesian Messaging does not let Glance ask the assistant. Its settings, App and AI access, change that.</string>
-    <string name="summary_no_assistant">No AI assistant is set up in Etesian Messaging</string>
+    <string name="summary_denied">Etesian Messaging does not let Glance ask your agents. Its settings, App and AI access, change that.</string>
+    <string name="summary_no_assistant">No agent is set up in Etesian Messaging</string>
     <string name="summary_no_wifi">The articles are not on the phone yet. Glance fetches them for a summary only on Wi-Fi.</string>
     <string name="summary_no_articles">Too few of the articles could be read for a summary</string>
     <string name="summary_consent">Google asks about its cookies before it shows an article. Open a story from Google News, answer, and try again.</string>

@@ -169,6 +169,10 @@ class SummaryTest {
     @Test fun aSummaryIsKeptAsItIs() {
         val s = Summary(listOf(Summary.Point("Ferries run again", listOf(Summary.Ref("Ferry strike ends", "Harbour Post", "https://harbour.example/1")))), 42, "Fake", "fake-1")
         assertEquals(s, Summary.fromJson(JSONObject(s.toJson().toString())))
+        val kept = s.copy(open = "intent:#Intent;end", pkg = "com.bompotis.etesian.messaging")
+        assertEquals(kept, Summary.fromJson(JSONObject(kept.toJson().toString())))
+        // one from before Messaging kept them
+        assertEquals("", Summary.fromJson(s.toJson().apply { remove("open"); remove("pkg") }).open)
     }
 
     @Test fun itIsOfferedOnlyWithAnAssistantOrOneToAllow() {

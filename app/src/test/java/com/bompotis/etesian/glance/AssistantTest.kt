@@ -144,6 +144,31 @@ class AssistantTest {
         assertTrue(phone.asked.any { " cancel r7" in it })
     }
 
+    @Test fun theAgentsToChooseFromAreTheirNamesAndAnOlderMessagingHasNone() {
+        val phone = Fake(listOf(standalone), answers = { m, _, _ -> if (m == "agents") mapOf("agents" to arrayOf("a1", "a2"), "names" to arrayOf("Home", "News editor")) else null })
+        assertEquals(listOf(Assistant.Agent("a1", "Home"), Assistant.Agent("a2", "News editor")), Assistant.agents(phone))
+        assertNull(Assistant.agents(Fake(listOf(standalone))))
+        // Messaging wants the user's yes first
+        assertNull(Assistant.agents(Fake(listOf(standalone), answers = { _, _, _ -> asking })))
+        assertNull(Assistant.agents(Fake(emptyList()))); assertNull(Assistant.agents(Fake(listOf(stranger), answers = { _, _, _ -> throw AssertionError() })))
+    }
+
+    @Test fun theChosenAgentIsTheOneAskedFor() {
+        val phone = Fake(listOf(standalone), answers = { _, _, _ -> on })
+        Assistant.ready(phone, "a2") { null }; Assistant.ready(phone) { null }
+        assertEquals(listOf("com.bompotis.etesian.messaging.agents enabled {backend=a2}", "com.bompotis.etesian.messaging.agents enabled {}"), phone.asked)
+    }
+
+    @Test fun aQuestionSaysWhatItIsAndWhetherItIsStillTyped() {
+        val open = "intent:#Intent;action=com.bompotis.etesian.messaging.AI_CHAT;l.chat=5;end"
+        val phone = Fake(listOf(standalone), answers = { m, a, x -> answering("")(m, a, x) + (if ("typing" in x) emptyMap() else mapOf("open" to open)) })
+        val asking = Assistant.Asking(); val typed = Assistant.Asking()
+        Assistant.answer(phone, "long", asking, title = "Summarise 8 news stories"); Assistant.answer(phone, "why is", typed, typing = true)
+        assertEquals(listOf("com.bompotis.etesian.messaging.agents answer {text=long, title=Summarise 8 news stories}", "com.bompotis.etesian.messaging.agents answer {text=why is, typing=true}"),
+            phone.asked.filter { " answer " in it })
+        assertEquals(open to "com.bompotis.etesian.messaging", asking.open); assertNull(typed.open)
+    }
+
     @Test fun aFinishedAnswerIsSavedAsAChat() {
         val open = "intent:#Intent;action=com.bompotis.etesian.messaging.AI_CHAT;package=com.bompotis.etesian.messaging;l.chat=5;end"
         val phone = Fake(listOf(standalone), answers = { _, _, _ -> mapOf("chat" to 5L, "open" to open) })

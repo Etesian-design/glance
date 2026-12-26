@@ -295,7 +295,10 @@ class MainActivity : Activity() {
 
     fun stopSummary() { allowingUntil = 0; Summaries.stop() }
 
-    /** The row that asks the user to let Glance ask the assistant: Messaging's own question, then the summary. */
+    /** Where the summary was asked for and written, in Messaging. */
+    fun openConversation(s: com.bompotis.etesian.glance.news.Summary) { Messaging.open(this, s.open, s.pkg)?.let { open(it) } }
+
+    /** The row that asks the user to let Glance ask an agent: Messaging's own question, then the summary. */
     fun allowSummary(r: com.bompotis.etesian.glance.search.Result) {
         allowingUntil = android.os.SystemClock.elapsedRealtime() + 130_000
         open(r.open)
@@ -394,9 +397,9 @@ class MainActivity : Activity() {
     }
 
     // ── Ask as you type ─────────────────────────────────────────────────────────────────────────────────────────────
-    // On (Settings → Ask as you type) and a question typed (3 words, or ending in "?"): after a pause the assistant in
-    // Etesian Messaging answers under the Ask row as it streams (search/Assistant). A new letter cancels it. Tapping
-    // Ask keeps that exchange as a chat in Messaging and opens it.
+    // On (Settings → Ask as you type) and a question typed (3 words, or ending in "?"): after a pause the main agent in
+    // Etesian Messaging answers under the Ask row as it streams (search/Assistant). A new letter cancels it. Messaging
+    // keeps none of that; tapping Ask keeps this one exchange there, and opens it.
 
     private val asker = Executors.newCachedThreadPool()
     private var asking: Assistant.Asking? = null
@@ -430,7 +433,7 @@ class MainActivity : Activity() {
             val text = StringBuilder()
             main.post { if (asking === call) { askBackend = e.backend; askModel = e.model; adapter.preview = "" } }
             val r = runCatching {
-                Assistant.answer(phone, q, call) { piece ->
+                Assistant.answer(phone, q, call, typing = true) { piece ->
                     text.append(piece); val now = text.toString()
                     main.post { if (asking === call) { askAnswer = now; adapter.preview = now } }
                 }
@@ -444,7 +447,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** A result tapped (or Enter): Ask keeps the answer already shown as a chat instead of asking again. */
+    /** A result tapped (or Enter): Ask keeps the answer already shown instead of asking again. */
     fun openResult(r: com.bompotis.etesian.glance.search.Result) {
         if (r.asks) { open(r.open); return }
         if (r.kind == Kind.ASK && askDone && askQuery == query && askAnswer.isNotEmpty()) {
@@ -452,7 +455,7 @@ class MainActivity : Activity() {
             asker.execute {
                 val saved = Assistant.save(Assistant.phone(this), q, a, b, m)
                 val chat = saved?.let { (uri, pkg) -> Messaging.open(this, uri, pkg) }
-                // not kept (Messaging went away meanwhile): the row's own tap, which asks in a new chat
+                // not kept (Messaging went away meanwhile): the row's own tap, which asks again
                 main.post { open(chat ?: r.open) }
             }
             return
