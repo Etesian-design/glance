@@ -17,8 +17,8 @@ Type a few letters and Glance looks everywhere at once, best matches first:
 | Settings | the Settings pages people look for (Wi-Fi, Battery, Developer options…) | — |
 | Files | by name | all files access |
 | News | today's stories and the Feeds app's posts | — |
-| Chats | earlier chats with the AI assistant, by what was said | Etesian Messaging, with a backend set up in it |
-| Ask | the query asked of the AI assistant | Etesian Messaging, with a backend set up in it |
+| Chats | your conversations with AI agents, by what was said | Etesian Messaging, with an agent set up in it |
+| Ask | the query sent to your main agent | Etesian Messaging, with an agent set up in it |
 | Web | the query in the chosen search engine (DuckDuckGo by default); suggestions are opt-in | — |
 
 Matching is Sesame's: the start of the name, the start of any word, initials (`gm` → Google Maps), or several
@@ -29,24 +29,28 @@ What Glance may search in Etesian Messaging is chosen there (Settings → App an
 first, as for encrypted chats, a row under the results says so: tap it, answer Messaging's question, and the search
 runs again with what you allowed.
 
-## Ask the AI assistant
+## Ask an agent
 
-The assistant is part of [Etesian Messaging](https://github.com/Etesian-design/messaging): its backends, their keys,
-the models and the chats are there, and Glance asks through it. With Messaging installed (signed with the same key
-as Glance) and a backend added in its Settings → AI assistants:
+AI agents are part of [Etesian Messaging](https://github.com/Etesian-design/messaging): each is a contact there, with a
+name and a conversation, and Glance writes to them through it. With Messaging installed (signed with the same key as
+Glance) and an agent added in its Settings → Agents:
 
-- **Ask**: the search results include *Ask <backend>*. It starts a chat in Messaging with what you typed.
+- **Ask**: the search results include *Ask <your main agent>*. It sends what you typed, and opens the answer.
 - **Ask as you type** (off by default, in Glance's settings): a short answer appears in the Ask row while you type a
-  question (three words, or ending in "?"). Tapping the row keeps that exchange as a chat in Messaging.
-- **Chats in search** (in Glance's settings): your earlier chats show up in search, with the matching part of each.
-  A tap opens the chat in Messaging at that message.
+  question (three words, or ending in "?"). What you only type is not kept; tapping the row keeps that exchange.
+- **Chats in search** (in Glance's settings): your conversations with agents show up in search, with the matching part
+  of each. A tap opens the conversation in Messaging at that message.
 
-The assistant can in turn search the phone through Glance: apps, contacts, notifications, settings, files and news,
+What Glance asks an agent, and the answers, stand in one conversation in Messaging, "Glance, <the agent>". Everything
+Glance sent can be read there, and you can write there too: Glance gets the answers to its own questions, never what you
+write.
+
+An agent can in turn search the phone through Glance: apps, contacts, notifications, settings, files and news,
 only the sections switched on in Glance's settings.
 
 Without Etesian Messaging, Glance has no AI rows or results and sends nothing to any AI service.
 
-Glance kept the assistant itself in earlier versions. Messaging brings over the chats, backends and keys from
+Glance kept the AI chats itself in earlier versions. Messaging brings over the chats, backends and keys from
 then by itself, once ([docs/ai-chats-contract.md](docs/ai-chats-contract.md)); models downloaded to the phone are
 downloaded again in Messaging.
 
@@ -66,11 +70,12 @@ app.
 
 ### Summary
 
-With an AI assistant set up in Etesian Messaging, Settings → AI → News summary puts a few short points on what matters
-at the top of the news, each with its sources; a tap opens the story. It is off until switched on, and is made when you
-tap Summarise or once a day.
+With an agent set up in Etesian Messaging, Settings → AI → News summary puts a few short points on what matters at the
+top of the news, each with its sources; a tap opens the story. It is off until switched on, and is made when you tap
+Summarise or once a day. *Written by* chooses the agent; the line under the summary names it and opens the conversation
+the summary is from.
 
-- Glance fetches the articles itself, only on Wi-Fi, and sends the assistant the headlines, sources and first lines of
+- Glance fetches the articles itself, only on Wi-Fi, and sends the agent the headlines, sources and first lines of
   up to 8 stories. Nothing about you is sent. A paid AI service charges for every summary.
 - The model gets no tools. Its answer is shown as plain text; the links are Glance's own, never the model's.
 - The last summary stays readable offline. When a new one cannot be made, a line says why.
