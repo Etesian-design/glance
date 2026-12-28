@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The Etesian launcher (same signature) shows Glance's news and search results. -->
+    <!-- The Etesian launcher shows Glance's news and search results: signed as Glance is, or in the Etesian ROM a part of
+         the system with the ROM's key (preinstalled). -->
     <permission
         android:name="com.bompotis.etesian.glance.permission.READ"
-        android:protectionLevel="signature" />
+        android:protectionLevel="signature|preinstalled" />
 
     <!-- Etesian Messaging holds the assistant now. It reads once, under this permission, what Glance kept while the
          assistant was here: the chats and the AI settings with their keys (docs/ai-chats-contract.md). Apps signed as
@@ -14,10 +15,10 @@
         android:protectionLevel="signature|preinstalled" />
 
     <!-- The assistant in Etesian Messaging searches the phone through Glance (search/PhoneSearch.kt; Messaging's
-         docs/search-phone-contract.md): apps signed as Glance is. -->
+         docs/search-phone-contract.md): apps signed as Glance is, and in the ROM, where the keys differ, the system's own. -->
     <permission
         android:name="com.bompotis.etesian.glance.permission.SEARCH_PHONE"
-        android:protectionLevel="signature" />
+        android:protectionLevel="signature|preinstalled" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
