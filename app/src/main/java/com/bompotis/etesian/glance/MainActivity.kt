@@ -58,6 +58,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Back.on(this) { @Suppress("DEPRECATION") onBackPressed() }
         NewsJob.schedule(this)
         SummaryJob.schedule(this)
         root = LinearLayout(this).apply {

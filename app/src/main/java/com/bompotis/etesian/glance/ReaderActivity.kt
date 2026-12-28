@@ -53,6 +53,7 @@ class ReaderActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Back.on(this) { @Suppress("DEPRECATION") onBackPressed() }
         val link = intent.getStringExtra(EXTRA_LINK) ?: intent.dataString ?: run { finish(); return }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
