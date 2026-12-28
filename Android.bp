@@ -22,6 +22,7 @@ android_app {
         "androidx.preference_preference",
         // The shared bottom toolbar and controls (github.com/Etesian-design/android-ui).
         "etesian-toolbar",
+        "etesian-widgets",
         "etesian-controls",
     ],
     optimize: {

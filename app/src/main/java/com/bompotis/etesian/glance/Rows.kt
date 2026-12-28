@@ -313,23 +313,42 @@ object Images {
         cache.get(url)?.let { into.setImageBitmap(it); return }
         into.setImageDrawable(meanwhile)
         pool.execute {
-            val bmp = runCatching {
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 10_000; c.readTimeout = 15_000
-                try {
-                    val bytes = c.inputStream.readBytes()
-                    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-                    var sample = 1
-                    while (o.outWidth / (sample * 2) >= 1080) sample *= 2
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
-                        inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 })
-                } finally { c.disconnect() }
-            }.getOrNull() ?: return@execute
+            val bmp = get(url) ?: return@execute
             cache.put(url, bmp)
             main.post { if (into.tag == url) into.setImageBitmap(bmp) }
         }
     }
+
+    fun cached(url: String): Bitmap? = if (url.isEmpty()) null else cache.get(url)
+
+    /** Asked for by the widget once, however it went: a picture that doesn't come is not asked for at every update. */
+    private val fetched = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Fetches those of [urls] that were not asked for yet, then [done] if any of them came. */
+    fun fetch(urls: List<String>, done: () -> Unit) {
+        val fresh = urls.distinct().filter { cache.get(it) == null && fetched.add(it) }
+        if (fresh.isEmpty()) return
+        val left = java.util.concurrent.atomic.AtomicInteger(fresh.size)
+        val came = java.util.concurrent.atomic.AtomicBoolean()
+        fresh.forEach { url -> pool.execute {
+            get(url)?.let { cache.put(url, it); came.set(true) }
+            if (left.decrementAndGet() == 0 && came.get()) done()
+        } }
+    }
+
+    private fun get(url: String): Bitmap? = runCatching {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000; c.readTimeout = 15_000
+        try {
+            val bytes = c.inputStream.readBytes()
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+            var sample = 1
+            while (o.outWidth / (sample * 2) >= 1080) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 })
+        } finally { c.disconnect() }
+    }.getOrNull()
 }
 
 /** A story's picture: the width of the screen, 16:9, cropped to fill. */

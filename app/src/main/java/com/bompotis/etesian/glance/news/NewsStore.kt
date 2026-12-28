@@ -39,6 +39,7 @@ object NewsStore {
     private fun changed(ctx: Context) {
         listeners.forEach { runCatching { it() } }
         ctx.contentResolver.notifyChange(com.bompotis.etesian.glance.GlanceProvider.NEWS, null)
+        com.bompotis.etesian.widgets.EtesianWidget.update(ctx, com.bompotis.etesian.glance.GlanceWidget::class.java)
     }
 
     private fun file(ctx: Context) = File(ctx.filesDir, "news.json")

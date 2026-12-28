@@ -14,6 +14,7 @@ androidx-recyclerview = { group = "androidx.recyclerview", name = "recyclerview"
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 androidx-preference = { group = "androidx.preference", name = "preference-ktx", version.ref = "preference" }
 etesian-ui-toolbar = { group = "com.bompotis.etesian", name = "ui-toolbar", version.ref = "etesianUi" }
+etesian-ui-widgets = { group = "com.bompotis.etesian", name = "ui-widgets", version.ref = "etesianUi" }
 etesian-ui-controls = { group = "com.bompotis.etesian", name = "ui-controls", version.ref = "etesianUi" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # The JVM unit tests run the parsers and the ranking without Android: these stand in for the platform's own.

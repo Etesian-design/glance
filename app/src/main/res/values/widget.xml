@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_about">Search, and today\'s news</string>
+    <string name="widget_none">No news yet</string>
+    <string name="widget_sample_1">A quiet week on the coast</string>
+    <string name="widget_sample_2">Ten photographs of the north</string>
+    <string name="widget_sample_from">Island news</string>
+</resources>
