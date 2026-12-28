@@ -67,10 +67,9 @@ class ReaderActivity : Activity() {
             Ui.Action("menu", R.drawable.tb_menu, getString(R.string.menu)))) { id ->
             when (id) { "browser" -> view.openInBrowser(); "share" -> view.share(); "menu" -> view.menu() }
         }
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val b = insets.getInsets(WindowInsets.Type.systemBars())
+        root.setOnApplyWindowInsetsListener { _, insets ->
             // The system's bar is drawn over the navigation inset: keep the page clear of it.
-            v.setPadding(b.left, b.top, b.right, b.bottom)
+            Ui.fit(root, insets, WindowInsets.Type.systemBars())
             insets
         }
         setContentView(root)

@@ -64,9 +64,8 @@ class SettingsActivity : AppCompatActivity() {
         frame = FrameLayout(this)
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        root.setOnApplyWindowInsetsListener { v, ins ->
-            val b = ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
-            v.setPadding(b.left, b.top, b.right, b.bottom); ins
+        root.setOnApplyWindowInsetsListener { _, ins ->
+            Ui.fit(root, ins, android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime()); ins
         }
         // Back on the bottom bar, as everywhere in Etesian (no Up arrow on top).
         Ui.toolbar(this, root, back = true, actions = emptyList()) {}

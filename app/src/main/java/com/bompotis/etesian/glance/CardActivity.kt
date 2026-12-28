@@ -65,9 +65,8 @@ class CardActivity : AppCompatActivity() {
         scroll = ScrollView(this).apply { isFillViewport = true }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        root.setOnApplyWindowInsetsListener { v, ins ->
-            val b = ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
-            v.setPadding(b.left, b.top, b.right, b.bottom); ins
+        root.setOnApplyWindowInsetsListener { _, ins ->
+            Ui.fit(root, ins, android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime()); ins
         }
         Ui.toolbar(this, root, back = true, actions = listOf(Ui.Action("settings", R.drawable.tb_settings, getString(R.string.cards)))) {
             startActivity(android.content.Intent(this, SettingsActivity::class.java).putExtra("page", "cards"))

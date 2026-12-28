@@ -47,6 +47,42 @@ object Ui {
     class Action(val id: String, val icon: Int, val label: String, val enabled: Boolean = true)
 
     /**
+     * The page's own toolbar, on phones without Etesian's. Where Android's gestures are on, the strip with their line
+     * under it is left black, so the bar ends over the line; with navigation buttons nothing changes.
+     */
+    class Bar(private val activity: android.app.Activity, private val face: android.graphics.drawable.Drawable) : android.widget.LinearLayout(activity) {
+        private val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        private var before: Int? = null
+
+        init { background = face }
+
+        /** True when only the gesture line is under the bar: navigation buttons take taps, the line does not. */
+        fun overLine(insets: android.view.WindowInsets): Boolean =
+            insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom > 0 &&
+                insets.getInsets(android.view.WindowInsets.Type.tappableElement()).bottom == 0
+
+        /** Keeps the buttons [px] over the window's lower edge. */
+        fun lift(px: Int, insets: android.view.WindowInsets) {
+            val line = overLine(insets)
+            background = if (!line) face else android.graphics.drawable.LayerDrawable(arrayOf(android.graphics.drawable.ColorDrawable(0xFF000000.toInt()), face)).apply { setLayerInsetBottom(1, px) }
+            setPadding(0, 0, 0, px)
+            // A white line on the black strip; back to the page's own when navigation buttons are switched on meanwhile.
+            val system = activity.window.insetsController ?: return
+            val own = before ?: (system.systemBarsAppearance and light).also { before = it }
+            system.setSystemBarsAppearance(if (line) 0 else own, light)
+        }
+    }
+
+    /** Pads [root] for the system's bars and the keyboard; a [Bar] in it goes down over the gesture line itself. */
+    fun fit(root: android.widget.LinearLayout, insets: android.view.WindowInsets, types: Int) {
+        val b = insets.getInsets(types)
+        val bar = (0 until root.childCount).firstNotNullOfOrNull { root.getChildAt(it) as? Bar }
+        val line = bar?.overLine(insets) == true
+        root.setPadding(b.left, b.top, b.right, if (line) 0 else b.bottom)
+        bar?.lift(if (line) b.bottom else 0, insets)
+    }
+
+    /**
      * The page's actions on the Etesian (N9) bottom bar, Back at its far left, as every Etesian app does (no buttons
      * on top). Off the ROM, or with the bar off, the page draws the same bar itself: returned, else null.
      */
@@ -58,8 +94,9 @@ object Ui {
             return null
         }
         if (root == null) return null
+        activity.window.setDecorFitsSystemWindows(false) // as from Android 15 on: the strip under the bar is the page's
         val d = activity.resources.displayMetrics.density
-        val bar = android.widget.LinearLayout(activity).apply { setBackgroundColor(color(activity, SURFACE)) }
+        val bar = Bar(activity, android.graphics.drawable.ColorDrawable(color(activity, SURFACE)))
         val all = (if (back) listOf(Action("back", R.drawable.ic_back_bar, activity.getString(R.string.back))) else emptyList()) + actions
         for (a in all) bar.addView(android.widget.ImageView(activity).apply {
             setImageResource(a.icon)
