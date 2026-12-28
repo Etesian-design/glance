@@ -29,6 +29,8 @@ What Glance may search in Etesian Messaging is chosen there (Settings → App an
 first, as for encrypted chats, a row under the results says so: tap it, answer Messaging's question, and the search
 runs again with what you allowed.
 
+On the home screen, Glance's widget has the search line with today's stories under it. Made low, it is the search alone.
+
 ## Ask an agent
 
 AI agents are part of [Etesian Messaging](https://github.com/Etesian-design/messaging): each is a contact there, with a
