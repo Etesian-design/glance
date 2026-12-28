@@ -35,6 +35,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - name: UI libraries version
+        id: ui
+        run: echo "version=$(sed -n 's/^etesianUi = "\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+        with:
+          repository: Etesian-design/android-ui
+          ref: v${{ steps.ui.outputs.version }}
+          path: android-ui
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -43,7 +51,7 @@ jobs:
         # Up to 3 times: a download refused by a package server must not fail the check.
         run: |
           for i in 1 2 3; do
-            ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease && break
+            ./gradlew --no-daemon -PuiDir=android-ui :app:testDebugUnitTest :app:assembleRelease && break
             [ "$i" = 3 ] && exit 1; sleep $((i * 30))
           done
       - uses: actions/upload-artifact@v4

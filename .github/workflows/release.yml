@@ -26,6 +26,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
         with:
           fetch-depth: 0
+      - name: UI libraries version
+        id: ui
+        run: echo "version=$(sed -n 's/^etesianUi = "\(.*\)"/\1/p' gradle/libs.versions.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+        with:
+          repository: Etesian-design/android-ui
+          ref: v${{ steps.ui.outputs.version }}
+          path: android-ui
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -58,7 +66,7 @@ jobs:
         run: |
           # Up to 3 times: a download refused by a package server must not cost a release.
           for i in 1 2 3; do
-            ./gradlew --no-daemon -q -PglanceVersion="$V" :app:testDebugUnitTest :app:assembleRelease && break
+            ./gradlew --no-daemon -PuiDir=android-ui -q -PglanceVersion="$V" :app:testDebugUnitTest :app:assembleRelease && break
             [ "$i" = 3 ] && exit 1; sleep $((i * 30))
           done
           printf %s "$KS" | base64 -d > "$RUNNER_TEMP/app.p12"; printf %s "$OLD_KS" | base64 -d > "$RUNNER_TEMP/old.p12"

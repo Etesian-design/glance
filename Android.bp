@@ -20,6 +20,9 @@ android_app {
         "androidx.appcompat_appcompat",
         "androidx.recyclerview_recyclerview",
         "androidx.preference_preference",
+        // The shared bottom toolbar and controls (github.com/Etesian-design/android-ui).
+        "etesian-toolbar",
+        "etesian-controls",
     ],
     optimize: {
         enabled: false,

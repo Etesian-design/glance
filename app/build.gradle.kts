@@ -56,6 +56,8 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
+    implementation(libs.etesian.ui.toolbar)
+    implementation(libs.etesian.ui.controls)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.appcompat)
