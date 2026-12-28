@@ -50,6 +50,11 @@ android {
     }
 }
 
+// Some tests read the sources themselves (the manifest): without this Gradle would show their last result after a change there.
+tasks.withType<Test>().configureEach {
+    inputs.dir("src/main").withPropertyName("sources").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.recyclerview)
