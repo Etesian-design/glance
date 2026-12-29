@@ -153,13 +153,12 @@ object Kit {
         })
     }
 
-    /** A small round icon button, for a row's own actions (move, remove). */
+    /** A small squircle icon button, for a row's own actions (move, remove). */
     fun iconButton(ctx: Context, icon: Int, label: String, onTap: () -> Unit) = ImageView(ctx).apply {
         setImageResource(icon); contentDescription = label
         imageTintList = ColorStateList.valueOf(ctx.c(Ui.PRIMARY))
         scaleType = ImageView.ScaleType.CENTER
-        background = RippleDrawable(ColorStateList.valueOf(0x33808080), GradientDrawable().apply {
-            shape = GradientDrawable.OVAL; setColor(ctx.c(Ui.BACKGROUND)) }, null)
+        background = RippleDrawable(ColorStateList.valueOf(0x33808080), com.bompotis.etesian.controls.EtesianControls.shape(ctx.c(Ui.BACKGROUND)), null)
         layoutParams = LinearLayout.LayoutParams(ctx.px(44f), ctx.px(44f)).apply { marginStart = ctx.px(4f) }
         setOnClickListener { onTap() }
     }

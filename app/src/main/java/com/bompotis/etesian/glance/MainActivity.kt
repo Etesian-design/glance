@@ -147,12 +147,9 @@ class MainActivity : Activity() {
             com.bompotis.etesian.toolbar.EtesianToolbar.Item.action("settings", R.drawable.tb_settings, getString(R.string.settings)))
     }
 
-    /** The search field as a pill in the title bar, in the bar's own colours. */
-    private fun titleField() = android.graphics.drawable.GradientDrawable().apply {
-        val dark = com.bompotis.etesian.toolbar.EtesianToolbar.userDark(this@MainActivity)
-        setColor(if (dark) 0x2EFFFFFF else 0xB3FFFFFF.toInt())
-        cornerRadius = 100 * resources.displayMetrics.density
-    }
+    /** The search field in the title bar, with squircle ends, in the bar's own colours. */
+    private fun titleField() = com.bompotis.etesian.controls.EtesianControls.shape(
+        if (com.bompotis.etesian.toolbar.EtesianToolbar.userDark(this)) 0x2EFFFFFF else 0xB3FFFFFF.toInt())
 
     /** A result picked in the dropdown: a story opens as a pane, the rest as on the phone. */
     private fun pickResult(r: com.bompotis.etesian.glance.search.Result) {
