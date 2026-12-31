@@ -24,11 +24,11 @@ object Searcher {
     class Section(val kind: Kind, val title: String, val results: List<Result>)
 
     private val pool = Executors.newFixedThreadPool(6)
-    /** The network's own threads: a slow connection never queues the phone's searches behind its requests. */
+    /** The network's own threads, and a store's, which may still have to read its catalogue: a slow connection never queues the phone's searches behind its requests. */
     private val netPool = Executors.newFixedThreadPool(3)
 
     val all: List<Source> = listOf(AppsSource, ShortcutsSource, ContactsSource, MessagesSource, NotificationsSource,
-        SettingsSource, FilesSource, NewsSource, ChatsSource, AskSource, WebSource)
+        SettingsSource, FilesSource, NewsSource, StoresSource, ChatsSource, AskSource, WebSource)
 
     /**
      * The sections for [query]. [onUpdate] gets them again each time another source answers (on this thread);
@@ -47,7 +47,7 @@ object Searcher {
                 s to (if (stale()) emptyList() else s.search(app, query, perSection * 2))
             }) {
                 override fun done() { results.add(this) }
-            }.also { (if (s.kind == Kind.WEB) netPool else pool).execute(it) }
+            }.also { (if (s.kind == Kind.WEB || s.kind == Kind.STORE) netPool else pool).execute(it) }
         }
         val start = System.nanoTime()
         val deadline = start + TimeUnit.MILLISECONDS.toNanos(DEADLINE_MS)
@@ -72,6 +72,9 @@ object Searcher {
         return sections
     }
 
+    /** Not on the phone: always under what is. */
+    private val LAST = setOf(Kind.STORE, Kind.ASK, Kind.WEB)
+
     /** How often a waiting search looks whether it is still wanted. */
     private const val POLL_MS = 40L
 
@@ -81,11 +84,12 @@ object Searcher {
         val unique = results.filter { seen.add(it.key) }
         return unique.groupBy { it.kind }
             .map { (kind, rs) ->
-                val (asks, found) = rs.partition { it.asks }
+                // a question, or a row that searches in another store, has its place however much was found
+                val (asks, found) = rs.partition { it.asks || StoresSource.elsewhere(it) }
                 Section(kind, kind.section,
                     found.sortedWith(compareByDescending<Result> { it.score }.thenByDescending { it.time }).take(perSection) + asks)
             }
-            .sortedWith(compareBy<Section> { if (it.kind == Kind.APP) 0 else if (it.kind == Kind.WEB || it.kind == Kind.ASK) 2 else 1 }
+            .sortedWith(compareBy<Section> { if (it.kind == Kind.APP) 0 else if (it.kind in LAST) 2 else 1 }
                 .thenByDescending { it.results.first().score }
                 .thenBy { it.kind.ordinal })
     }

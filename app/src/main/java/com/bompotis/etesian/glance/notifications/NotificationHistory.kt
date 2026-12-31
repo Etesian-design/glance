@@ -56,6 +56,7 @@ object NotificationHistory {
 
     /** The listener is connected (the user allowed notification access). */
     @Volatile var connected = false
+    @Volatile private var listener: Listener? = null
 
     fun listenerComponent(ctx: Context) = ComponentName(ctx, Listener::class.java)
 
@@ -80,6 +81,16 @@ object NotificationHistory {
                 } finally { w.endTransaction() }
             }.onFailure { Log.w(TAG, "record", it) }
         }
+    }
+
+    /** Whether it still shows and the user may take it away; [dismiss] does. */
+    fun showing(key: String) = runCatching { listener?.getActiveNotifications(arrayOf(key))?.any { it.isClearable } == true }.getOrDefault(false)
+    fun dismiss(key: String) { runCatching { listener?.cancelNotification(key) }.onFailure { Log.w(TAG, "dismiss", it) } }
+
+    /** Takes one entry out of what is kept, and waits for it: the search that follows does not find it. */
+    fun forget(ctx: Context, pkg: String, title: String, text: String) {
+        runCatching { io.submit { db(ctx).writableDatabase.delete("n", "pkg=? AND title=? AND text=?", arrayOf(pkg, title, text)) }.get() }
+            .onFailure { Log.w(TAG, "forget", it) }
     }
 
     fun removed(sbn: StatusBarNotification) { live.remove(sbn.key) }
@@ -149,12 +160,12 @@ object NotificationHistory {
 
     class Listener : NotificationListenerService() {
         override fun onListenerConnected() {
-            connected = true
+            connected = true; listener = this
             // What is showing now, so it is searchable from the start.
             runCatching { activeNotifications?.forEach { record(this, it) } }
             prune(this)
         }
-        override fun onListenerDisconnected() { connected = false }
+        override fun onListenerDisconnected() { connected = false; listener = null }
         override fun onNotificationPosted(sbn: StatusBarNotification) = record(this, sbn)
         override fun onNotificationRemoved(sbn: StatusBarNotification) = removed(sbn)
     }

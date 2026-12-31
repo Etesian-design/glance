@@ -29,6 +29,25 @@ class Open : Activity() {
         private const val EXTRA_ARTICLE = "article"
         private const val EXTRA_ASKS = "asks"
         private const val EXTRA_QUERY = "query"
+        private const val EXTRA_ACT = "act"
+        private const val EXTRA_ON = "on"
+        private const val EXTRA_CHOOSE = "choose"
+        /** In a target: the address of what it shares, as text (an intent written down keeps no address in its extras). */
+        const val STREAM = "glance.stream"
+
+        // What Glance does itself ([act]).
+        const val DISMISS = "dismiss"
+        const val FORGET = "forget"
+        const val DELETE = "delete"
+        const val FEWER = "fewer"
+
+        /** One of the above, with what it is done to. */
+        fun act(ctx: Context, what: String, vararg on: String): Intent =
+            base(ctx).putExtra(EXTRA_ACT, what).also { i -> on.forEachIndexed { n, s -> i.putExtra(EXTRA_ON + n, s) } }
+                .setData(android.net.Uri.parse("glance:act/$what/${on.contentHashCode()}"))
+
+        /** As [intent], and the user picks the app. */
+        fun chosen(ctx: Context, target: Intent): Intent = intent(ctx, target).putExtra(EXTRA_CHOOSE, true)
 
         private fun base(ctx: Context) = Intent().setComponent(ComponentName(ctx.packageName, Open::class.java.name))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
@@ -64,6 +83,7 @@ class Open : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent.getStringExtra(EXTRA_ASKS)?.let { ask(it, intent.getStringExtra(EXTRA_QUERY).orEmpty()); return }
+        if (intent.getStringExtra(EXTRA_ACT) == DELETE) { delete(); return }
         runCatching { open(intent) }.onFailure { Log.w(TAG, "open", it) }
         close()
     }
@@ -87,7 +107,26 @@ class Open : Activity() {
         }
     }
 
+    /** Deletes a file, after a yes. */
+    private fun delete() {
+        val file = android.net.Uri.parse(intent.getStringExtra(EXTRA_ON + 0).orEmpty())
+        // only what search finds: the phone's own list of files
+        if (file.authority != android.provider.MediaStore.AUTHORITY) { close(); return }
+        val name = intent.getStringExtra(EXTRA_ON + 1).orEmpty()
+        com.bompotis.etesian.glance.settings.Kit.Sheet.menu(this, getString(com.bompotis.etesian.glance.R.string.act_delete_q, name), listOf(
+            com.bompotis.etesian.glance.settings.Kit.Sheet.Item(getString(com.bompotis.etesian.glance.R.string.act_delete)) {
+                val gone = runCatching { contentResolver.delete(file, null, null) > 0 }.onFailure { Log.w(TAG, "delete", it) }.getOrDefault(false)
+                if (!gone) android.widget.Toast.makeText(this, com.bompotis.etesian.glance.R.string.act_delete_failed, android.widget.Toast.LENGTH_SHORT).show()
+            })).setOnDismissListener { close() }
+    }
+
     private fun open(i: Intent) {
+        fun on(n: Int) = i.getStringExtra(EXTRA_ON + n).orEmpty()
+        when (i.getStringExtra(EXTRA_ACT)) {
+            DISMISS -> { NotificationHistory.dismiss(on(0)); return }
+            FORGET -> { NotificationHistory.forget(this, on(0), on(1), on(2)); return }
+            FEWER -> { com.bompotis.etesian.glance.news.NewsStore.let { s -> s.find(this, on(0))?.let { s.fewerLike(this, it) } }; return }
+        }
         val pkg = i.getStringExtra(EXTRA_PACKAGE)
         i.getStringExtra(EXTRA_SHORTCUT)?.let { id ->
             val user = getSystemService(UserManager::class.java)
@@ -111,7 +150,13 @@ class Open : Activity() {
         }
         i.getStringExtra(EXTRA_TARGET)?.let { uri ->
             val target = Intent.parseUri(uri, Intent.URI_INTENT_SCHEME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(target, ActivityOptions.makeBasic().toBundle())
+            target.getStringExtra(STREAM)?.let(android.net.Uri::parse)?.let {
+                target.removeExtra(STREAM)
+                target.putExtra(Intent.EXTRA_STREAM, it).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                target.clipData = android.content.ClipData.newRawUri(null, it)
+            }
+            val choose = target.action == Intent.ACTION_SEND || i.getBooleanExtra(EXTRA_CHOOSE, false)
+            startActivity(if (choose) Intent.createChooser(target, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else target, ActivityOptions.makeBasic().toBundle())
         }
     }
 }

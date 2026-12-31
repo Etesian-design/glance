@@ -95,7 +95,8 @@ object ContactsSource : Source {
                     // The provider also matches by phone number and nickname: those still count, a little lower.
                     val s = Match.score(query, name).takeIf { it > Match.NONE } ?: Match.CONTAINS
                     out += Result(Kind.CONTACT, name, phone(ctx, c.getLong(0)), score = s,
-                        open = Open.intent(ctx, Intent(Intent.ACTION_VIEW, lookup)), key = "contact:${c.getLong(0)}")
+                        open = Open.intent(ctx, Intent(Intent.ACTION_VIEW, lookup)), key = "contact:${c.getLong(0)}",
+                        about = mapOf("contact" to lookup.toString()))
                 }
             }
         }
@@ -129,7 +130,8 @@ object NotificationsSource : Source {
             Result(if (e.message) Kind.MESSAGE else Kind.NOTIFICATION, e.title.ifBlank { e.app },
                 if (e.message) e.text else listOf(e.app, e.text).filter { it.isNotBlank() }.joinToString(" · "),
                 e.pkg, e.time, if (Match.score(query, e.title) > Match.NONE) Match.WORD_PREFIX else Match.CONTAINS,
-                Open.notification(ctx, e.key, e.pkg), key = "msg:${e.title}:${e.text.take(60)}")
+                Open.notification(ctx, e.key, e.pkg), key = "msg:${e.title}:${e.text.take(60)}",
+                about = mapOf("notification" to e.key, "title" to e.title, "text" to e.text))
         }
 }
 
@@ -157,7 +159,7 @@ object FilesSource : Source {
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         add(Result(Kind.FILE, name, c.getString(3).orEmpty().trimEnd('/'), time = c.getLong(4) * 1000,
                             score = Match.score(q, name).coerceAtLeast(Match.CONTAINS),
-                            open = Open.intent(ctx, view), key = "file:$item"))
+                            open = Open.intent(ctx, view), key = "file:$item", about = mapOf("file" to item.toString(), "type" to c.getString(2).orEmpty())))
                     }
                 }
             }
@@ -231,7 +233,7 @@ object WebSource : Source {
         val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.searchEngine(ctx).replace("%s", Uri.encode(q))))
         val open = if (web.resolveActivity(ctx.packageManager) != null) web else fallback
         val out = mutableListOf(Result(Kind.WEB, "Search the web for “$q”", "", score = 1,
-            open = Open.intent(ctx, open), key = "web:$q"))
+            open = Open.intent(ctx, open), key = "web:$q", about = mapOf("query" to q)))
         if (Prefs.webSuggestions(ctx)) Suggest.fetch(q).take(limit - 1).forEach { s ->
             out += Result(Kind.WEB, s, "", score = 1, key = "suggest:$s",
                 open = Open.intent(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.searchEngine(ctx).replace("%s", Uri.encode(s))))))

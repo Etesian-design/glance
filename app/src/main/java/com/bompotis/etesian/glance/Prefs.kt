@@ -34,6 +34,9 @@ object Prefs {
 
     fun source(ctx: Context, kind: Kind) = of(ctx).getBoolean(sourceKey(kind), true)
     fun setSource(ctx: Context, kind: Kind, on: Boolean) = of(ctx).edit().putBoolean(sourceKey(kind), on).apply()
+    /** Whether search looks in this store for apps to install (search/Stores). */
+    fun store(ctx: Context, pkg: String) = of(ctx).getBoolean("store_$pkg", true)
+    fun setStore(ctx: Context, pkg: String, on: Boolean) = of(ctx).edit().putBoolean("store_$pkg", on).apply()
     fun googleNews(ctx: Context) = of(ctx).getBoolean(GOOGLE_NEWS, true)
     fun feeds(ctx: Context) = of(ctx).getBoolean(FEEDS, true)
     fun topics(ctx: Context): Set<String> =

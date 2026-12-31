@@ -246,9 +246,10 @@ object Kit {
             row.setOnClickListener { d.dismiss(); if (!on) done(i) }
         }
 
-        class Item(val title: String, val run: () -> Unit)
+        class Item(val title: String, val sub: String? = null, val run: () -> Unit)
 
-        fun menu(ctx: Context, title: String?, items: List<Item>): Dialog = sheet(ctx, title, items.size) { d, i, row, t, _, _ ->
+        fun menu(ctx: Context, title: String?, items: List<Item>): Dialog = sheet(ctx, title, items.size) { d, i, row, t, s, _ ->
+            items[i].sub?.let { s.text = it; s.visibility = View.VISIBLE }
             t.text = items[i].title; row.contentDescription = "sheet:${items[i].title}"
             row.setOnClickListener { d.dismiss(); items[i].run() }
         }

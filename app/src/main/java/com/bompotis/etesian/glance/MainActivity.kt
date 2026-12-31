@@ -121,7 +121,7 @@ class MainActivity : Activity() {
             root.addView(dn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             // the search goes up into the title bar where Etesian draws one; elsewhere it stays on top of the panes
             if (bar) { root.removeView(searchBarView); (searchBox.parent as? ViewGroup)?.removeView(searchBox); searchBox.background = titleField() }
-            dropdown = SearchDropdown(if (bar) searchBox else field) { pickResult(it) }
+            dropdown = SearchDropdown(if (bar) searchBox else field, ::resultMenu) { pickResult(it) }
             refreshButton.visibility = if (bar) View.GONE else View.VISIBLE
         } else {
             dropdown?.hide(); dropdown = null
@@ -261,11 +261,14 @@ class MainActivity : Activity() {
 
     /** Whether a row among the results asks the user to allow more (search/Permit). */
     private var permitShown = false
+    private var again = false
 
     /** Back from that question: search again. On a desktop Glance stays resumed beside it, so the focus tells. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && permitShown && query.isNotEmpty()) onQuery(field.text.toString())
+        // after something that changes what is found: a moment later, a message is deleted after its question has gone
+        if (hasFocus && again) { again = false; main.postDelayed({ if (query.isNotEmpty() && !isDestroyed) onQuery(field.text.toString()) }, 500) }
         if (hasFocus && android.os.SystemClock.elapsedRealtime() < allowingUntil) summarise()
     }
 
@@ -353,6 +356,26 @@ class MainActivity : Activity() {
         desktop?.let { it.show(stories, com.bompotis.etesian.glance.cards.CardsStore.cards(this), summaryShown); return }
         val cards = if (com.bompotis.etesian.glance.cards.CardsHost.glanceDraws(false, launcher)) com.bompotis.etesian.glance.cards.CardsStore.cards(this) else emptyList()
         adapter.showNews(stories, NewsStore.refreshing, NewsStore.lastRefresh(this), Setup.missing(this), cards, summaryShown)
+    }
+
+    private var menuFor = 0
+    /** A result's long press: what can be done with it (search/Actions). */
+    fun resultMenu(r: com.bompotis.etesian.glance.search.Result) {
+        if (r.asks) return
+        val n = ++menuFor
+        asker.execute {
+            val acts = com.bompotis.etesian.glance.search.Actions.of(applicationContext, r)
+            main.post {
+                if (n != menuFor || isFinishing || isDestroyed || acts.isEmpty()) return@post
+                com.bompotis.etesian.glance.settings.Kit.Sheet.menu(this, r.title, acts.map { a ->
+                    com.bompotis.etesian.glance.settings.Kit.Sheet.Item(a.title, a.subtitle.ifEmpty { null }) {
+                        if (a.copy.isNotEmpty()) getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText(a.title, a.copy))
+                        else a.open?.let { open(it); again = a.changes }
+                    }
+                })
+            }
+        }
     }
 
     /** A story's long press: the N9 menu, as in every Etesian app. */

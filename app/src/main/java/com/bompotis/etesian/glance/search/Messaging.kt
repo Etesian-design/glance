@@ -24,7 +24,9 @@ object Messaging {
     data class Provider(val authority: String, val pkg: String, val trusted: Boolean)
 
     /** One row of the API's /search, by column name. */
-    class Hit(val name: String, val address: String, val snippet: String, val timestamp: Long, val open: String)
+    class Hit(val name: String, val address: String, val snippet: String, val timestamp: Long, val open: String,
+              /** What Messaging does with the message itself when asked ([open]'s `what`): "copy,share,delete", or nothing. */
+              val can: String = "")
 
     /** The phone, as far as this needs it (tests give their own). */
     interface Phone {
@@ -45,7 +47,7 @@ object Messaging {
         val open = row["open"] as? String ?: return null
         if (open.isBlank()) return null
         return Hit((row["name"] as? String).orEmpty(), (row["address"] as? String).orEmpty(),
-            (row["snippet"] as? String).orEmpty(), (row["timestamp"] as? Number)?.toLong() ?: 0L, open)
+            (row["snippet"] as? String).orEmpty(), (row["timestamp"] as? Number)?.toLong() ?: 0L, open, (row["can"] as? String).orEmpty())
     }
 
     /**
@@ -70,7 +72,8 @@ object Messaging {
             val h = hit(row) ?: return@mapNotNull null
             val who = h.name.ifBlank { h.address }
             Result(Kind.MESSAGE, who, h.snippet, pkg = p.pkg, time = h.timestamp, score = Match.CONTAINS,
-                open = open(h.open, p.pkg) ?: return@mapNotNull null, key = "msg:$who:${h.snippet.take(60)}")
+                open = open(h.open, p.pkg) ?: return@mapNotNull null, key = "msg:$who:${h.snippet.take(60)}",
+                about = mapOf("row" to h.open, "address" to h.address, "can" to h.can))
         }.take(limit) + listOfNotNull(Permit.row(Kind.MESSAGE, p.pkg, answer.extras, ask))
     }
 
@@ -116,10 +119,12 @@ object Messaging {
      * What a tap on a result does: the row's intent, kept to Messaging's own package whatever the row says, started
      * through [Open] (as Glance, which holds the permission; the launcher opens Glance's results that way too).
      */
-    fun open(ctx: Context, uri: String, pkg: String): Intent? = runCatching {
+    fun open(ctx: Context, uri: String, pkg: String, what: String? = null): Intent? = runCatching {
         val target = Intent.parseUri(uri, Intent.URI_INTENT_SCHEME)
         target.component = null
         target.selector = null
+        // something to do with the message: Messaging does it, after its own question where that is needed; "": its conversation, to write in
+        if (what != null) { if (what.isEmpty()) target.removeExtra("message_id") else target.putExtra("do", what) }
         Open.intent(ctx, target.setPackage(pkg))
     }.getOrNull()
 }

@@ -17,7 +17,7 @@ import com.bompotis.etesian.glance.search.Searcher
  * On a desktop, what the title bar's search finds drops down under it (as in a browser's or a chat app's search):
  * sections of results; a tap opens one. The field keeps the keyboard while it shows.
  */
-class SearchDropdown(private val anchor: View, private val pick: (Result) -> Unit) {
+class SearchDropdown(private val anchor: View, private val hold: (Result) -> Unit, private val pick: (Result) -> Unit) {
     private val ctx = anchor.context
     private val d = ctx.resources.displayMetrics.density
     private fun px(dp: Int) = (dp * d).toInt()
@@ -68,6 +68,8 @@ class SearchDropdown(private val anchor: View, private val pick: (Result) -> Uni
             text = r.subtitle; textSize = 12f; setTextColor(Ui.color(ctx, Ui.SECONDARY)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         })
         setOnClickListener { hide(); pick(r) }
+        setOnLongClickListener { hide(); hold(r); true }
+        setOnContextClickListener { hide(); hold(r); true }
     }
 
     fun hide() { if (popup.isShowing) popup.dismiss() }

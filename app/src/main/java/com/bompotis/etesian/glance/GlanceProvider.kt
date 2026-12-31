@@ -19,7 +19,8 @@ import com.bompotis.etesian.glance.search.Searcher
  * - call `search` (arg: the query; extras "perSection"): "sections", each with "kind", "title" and "results"
  *   (Result.toBundle). Kinds CHAT (earlier chats with the assistant) and ASK (ask it), both through Etesian Messaging and only with it
  *   installed, come with WEB unless "ai" is true;
- *   unknown kinds are plain strings to a launcher, shown with Glance's icon; `refresh` (arg "force"); `fewer` (arg: a story's link); `state`.
+ *   unknown kinds are plain strings to a launcher, shown with Glance's icon; `actions` (extras: a result): what a hold
+ *   on it offers; `refresh` (arg "force"); `fewer` (arg: a story's link); `state`.
  * A story's or result's "open" is an intent URI for Glance's [Open] activity, to start as is.
  */
 class GlanceProvider : ContentProvider() {
@@ -85,6 +86,9 @@ class GlanceProvider : ContentProvider() {
                         }
                     }))
                 }
+                // What a hold on a result offers (extras: the result as "search" gave it); "actions", each Action.toBundle.
+                "actions" -> out.putParcelableArrayList("actions",
+                    ArrayList(com.bompotis.etesian.glance.search.Actions.of(ctx, extras ?: return null).map { it.toBundle() }))
                 "refresh" -> { NewsStore.refresh(ctx, force = arg == "force"); com.bompotis.etesian.glance.cards.CardsStore.refresh(ctx, force = arg == "force") }
                 "cards_refresh" -> com.bompotis.etesian.glance.cards.CardsStore.refresh(ctx, force = arg == "force")
                 // Test cards, from the shell only (device tests never ask the live web).

@@ -15,6 +15,8 @@ enum class Kind(val section: String) {
     FILE("Files"),
     NEWS("News"),
     FEED("Feeds"),
+    /** Apps to install, from the stores on the phone ([StoresSource]); under what the phone itself has. */
+    STORE("Apps to install"),
     /** Earlier chats with the assistant, kept by Etesian Messaging ([Assistant]). */
     CHAT("Chats"),
     /** The query asked of the assistant in Etesian Messaging; sits by the web search. */
@@ -40,6 +42,8 @@ data class Result(
     val key: String = "${kind.name}:$title:$subtitle",
     /** Not something found but a question for the user ([Permit]): under what was found, and opened by a tap only. */
     val asks: Boolean = false,
+    /** What else is known of it, for what can be done with it ([Actions]): a contact, an address, a file. */
+    val about: Map<String, String> = emptyMap(),
 ) {
     fun toBundle() = Bundle().apply {
         putString("kind", kind.name)
@@ -50,6 +54,8 @@ data class Result(
         putLong("time", time)
         putInt("score", score)
         putString("open", open.toUri(Intent.URI_INTENT_SCHEME))
+        putBoolean("asks", asks)
+        putBundle("about", Bundle().apply { about.forEach { (k, v) -> putString(k, v) } })
     }
 }
 

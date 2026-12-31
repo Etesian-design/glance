@@ -287,7 +287,8 @@ class SettingsActivity : AppCompatActivity() {
         val c = this
         val on = listOf(s(R.string.source_apps)) + Setup.Need.entries.filter { Prefs.source(c, it.kind) && Setup.allowed(c, it) }.map { s(it.label) } +
             listOfNotNull(s(R.string.source_messages).takeIf { Prefs.source(c, Kind.MESSAGE) && Messaging.available(c) },
-                s(R.string.source_settings).takeIf { Prefs.source(c, Kind.SETTING) }, s(R.string.source_news).takeIf { Prefs.source(c, Kind.NEWS) })
+                s(R.string.source_settings).takeIf { Prefs.source(c, Kind.SETTING) }, s(R.string.source_news).takeIf { Prefs.source(c, Kind.NEWS) }) +
+            com.bompotis.etesian.glance.search.StoresSource.installed(c).filter { Prefs.store(c, it.pkg) }.map { it.name }
         return on.joinToString(", ")
     }
 
@@ -311,6 +312,10 @@ class SettingsActivity : AppCompatActivity() {
         addView(Kit.switch(c, s(R.string.source_settings), null, Prefs.source(c, Kind.SETTING)) { Prefs.setSource(c, Kind.SETTING, it) })
         addView(Kit.row(c, s(R.string.source_shortcuts),
             s(if (ShortcutsSource.available(c)) R.string.shortcuts_on else R.string.shortcuts_off), chevron = false) {}.apply { isClickable = false })
+        val stores = com.bompotis.etesian.glance.search.StoresSource.installed(c)
+        if (stores.isNotEmpty()) addView(Kit.header(c, s(R.string.stores)))
+        stores.forEach { st -> addView(Kit.switch(c, st.name, s(if (st.answers) R.string.store_answers else R.string.store_searches),
+            Prefs.store(c, st.pkg)) { Prefs.setStore(c, st.pkg, it) }) }
         addView(Kit.header(c, s(R.string.news)))
         addView(Kit.switch(c, s(R.string.source_news), s(R.string.source_news_summary), Prefs.source(c, Kind.NEWS)) { Prefs.setSource(c, Kind.NEWS, it) })
     }

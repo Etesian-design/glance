@@ -296,4 +296,43 @@
     <string name="summary_no_articles">Too few of the articles could be read for a summary</string>
     <string name="summary_consent">Google asks about its cookies before it shows an article. Open a story from Google News, answer, and try again.</string>
     <string name="summary_unusable">%1$s gave no summary that could be used</string>
+    <!-- What a hold on a search result offers -->
+    <string name="act_open">Open</string>
+    <string name="act_open_app">Open %1$s</string>
+    <string name="act_open_with">Open with…</string>
+    <string name="act_all_settings">All settings</string>
+    <string name="act_app_info">App info</string>
+    <string name="act_app_notifications">Notification settings</string>
+    <string name="act_uninstall">Uninstall</string>
+    <string name="act_call">Call</string>
+    <string name="act_write">Send a message</string>
+    <string name="act_mail">Send an email</string>
+    <string name="act_reply">Reply</string>
+    <string name="act_edit">Edit</string>
+    <string name="act_copy_text">Copy text</string>
+    <string name="act_copy_number">Copy number</string>
+    <string name="act_copy_mail">Copy email address</string>
+    <string name="act_copy_link">Copy link</string>
+    <string name="act_copy_name">Copy name</string>
+    <string name="act_copy_path">Copy location</string>
+    <string name="act_share">Share</string>
+    <string name="act_share_text">Share text</string>
+    <string name="act_share_contact">Share contact</string>
+    <string name="act_browser">Open in browser</string>
+    <string name="act_fewer">Fewer like this</string>
+    <string name="act_dismiss">Dismiss</string>
+    <string name="act_dismiss_sub">Take it off the phone\'s notifications</string>
+    <string name="act_forget">Remove from search</string>
+    <string name="act_forget_sub">Glance forgets this one</string>
+    <string name="act_see_store">See it in the store</string>
+    <string name="act_website">Website</string>
+    <string name="act_look_in">Look in %1$s</string>
+    <string name="act_delete">Delete</string>
+    <string name="act_delete_q">Delete %1$s? It can\'t be undone.</string>
+    <string name="act_delete_failed">It could not be deleted</string>
+    <!-- Apps to install -->
+    <string name="search_store_for">Search %1$s for “%2$s”</string>
+    <string name="stores">Apps to install</string>
+    <string name="store_answers">Its apps show among the results</string>
+    <string name="store_searches">A row that searches there</string>
 </resources>

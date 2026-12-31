@@ -17,6 +17,7 @@ Type a few letters and Glance looks everywhere at once, best matches first:
 | Settings | the Settings pages people look for (Wi-Fi, Battery, Developer options…) | — |
 | Files | by name | all files access |
 | News | today's stories and the Feeds app's posts | — |
+| Apps to install | what [Etesian Store](https://github.com/Etesian-design/store) has and the phone does not; for Play Store, F-Droid and other stores a row that searches there. Each store has a switch | a store |
 | Chats | your conversations with AI agents, by what was said | Etesian Messaging, with an agent set up in it |
 | Ask | the query sent to your main agent | Etesian Messaging, with an agent set up in it |
 | Web | the query in the chosen search engine (DuckDuckGo by default); suggestions are opt-in | — |
@@ -24,6 +25,9 @@ Type a few letters and Glance looks everywhere at once, best matches first:
 Matching is Sesame's: the start of the name, the start of any word, initials (`gm` → Google Maps), or several
 words each starting a word (`ma ka` → Maria Karra); letters in order only as a last resort. Enter opens the first
 result. Nothing typed leaves the phone unless web suggestions are switched on.
+
+Hold a result for what else can be done with it: call or write to a contact, copy, share or delete a text, share or delete
+a file, open a story in the browser, take a notification out of the search, uninstall an app.
 
 What Glance may search in Etesian Messaging is chosen there (Settings → App and AI access). Where it wants to be asked
 first, as for encrypted chats, a row under the results says so: tap it, answer Messaging's question, and the search
@@ -87,9 +91,10 @@ the summary is from.
 Signed with the ROM's platform key, Glance shares a signature permission with the launcher:
 
 - **News view**: Settings → Home screen views → News puts the news left of the other views.
-- **Search everything**: the Applications search shows Glance's results under the apps.
+- **Search**: the searches of the Applications view and the task list show Glance's results under the apps, with the same
+  menus. The launcher's settings choose what each of the two finds.
 
-The launcher reads `GlanceProvider` (`news` query, `search` call) and opens results through Glance's own `Open`
+The launcher reads `GlanceProvider` (`news` query, `search` and `actions` calls) and opens results through Glance's own `Open`
 activity, the only one able to start app shortcuts, fire notifications' own actions and lend its file access.
 
 ## Building

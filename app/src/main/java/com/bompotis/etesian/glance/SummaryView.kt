@@ -88,7 +88,7 @@ class SummaryView(private val activity: MainActivity, private val compact: Boole
         setPadding(px(16), px(8), px(16), px(8))
         background = ripple()
         addView(ImageView(activity).apply {
-            setImageDrawable(runCatching { activity.packageManager.getApplicationIcon(r.pkg) }.getOrNull())
+            setImageDrawable(runCatching { squircleIcon(activity, r.pkg) }.getOrNull())
         }, LayoutParams(px(if (compact) 32 else 40), px(if (compact) 32 else 40)).apply { marginEnd = px(14) })
         addView(text(if (compact) 14f else 16f, Ui.ACCENT).apply { text = r.title }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         setOnClickListener { activity.allowSummary(r) }

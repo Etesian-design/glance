@@ -196,10 +196,11 @@ class Rows(
             row.addView(text(12f, Ui.SECONDARY).apply { text = Ui.ago(r.time); setPadding(px(8), 0, 0, 0) })
         row.contentDescription = "result:${r.kind.name.lowercase()}:${r.title}"
         row.setOnClickListener { activity.openResult(r) }
+        row.setOnLongClickListener { activity.resultMenu(r); true }
     }
 
     private fun iconFor(r: Result): Drawable {
-        if (r.pkg.isNotEmpty()) runCatching { return activity.packageManager.getApplicationIcon(r.pkg) }
+        if (r.pkg.isNotEmpty()) runCatching { return squircleIcon(activity, r.pkg) }
         val res = when (r.kind) {
             Kind.WEB -> R.drawable.ic_search
             Kind.FILE -> R.drawable.ic_file
@@ -275,6 +276,22 @@ class GlyphTile(private val glyph: Drawable, private val color: Int) : Drawable(
     override fun setColorFilter(cf: android.graphics.ColorFilter?) { bg.colorFilter = cf }
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/** An app's icon in Etesian's shape, whatever shape the phone cuts icons to; one that brings its own shape keeps it. */
+fun squircleIcon(ctx: android.content.Context, pkg: String): Drawable {
+    val icon = ctx.packageManager.getApplicationIcon(pkg)
+    if (icon !is android.graphics.drawable.AdaptiveIconDrawable) return icon
+    val n = (48 * ctx.resources.displayMetrics.density).toInt()
+    // the layers reach past the shape by a quarter on every side
+    val over = (n * android.graphics.drawable.AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
+    val whole = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    android.graphics.Canvas(whole).let { c -> listOfNotNull(icon.background, icon.foreground).forEach { it.setBounds(-over, -over, n + over, n + over); it.draw(c) } }
+    val out = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    android.graphics.Canvas(out).drawPath(squircle(android.graphics.RectF(0f, 0f, n.toFloat(), n.toFloat())),
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.BitmapShader(whole, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP) })
+    return android.graphics.drawable.BitmapDrawable(ctx.resources, out)
 }
 
 /** A squircle tile with a name's first letter (contacts without a photo, messages). */
