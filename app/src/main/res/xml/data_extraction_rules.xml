@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a backup leaves out: the assistant's old keys, which open only on this phone, the history of notifications (they
+     hold codes and messages of other apps), and what is fetched again. It goes only where this phone encrypts it first. -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <exclude domain="sharedpref" path="glance_ai.xml" />
+        <exclude domain="database" path="notifications.db" />
+        <exclude domain="database" path="notifications.db-journal" />
+        <exclude domain="database" path="notifications.db-wal" />
+        <exclude domain="database" path="notifications.db-shm" />
+        <exclude domain="file" path="offline" />
+        <exclude domain="file" path="news.json" />
+        <exclude domain="file" path="summary.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="glance_ai.xml" />
+        <exclude domain="database" path="notifications.db" />
+        <exclude domain="database" path="notifications.db-journal" />
+        <exclude domain="database" path="notifications.db-wal" />
+        <exclude domain="database" path="notifications.db-shm" />
+        <exclude domain="file" path="offline" />
+        <exclude domain="file" path="news.json" />
+        <exclude domain="file" path="summary.json" />
+    </device-transfer>
+</data-extraction-rules>
