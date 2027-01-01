@@ -37,6 +37,26 @@ object Prefs {
     /** Whether search looks in this store for apps to install (search/Stores). */
     fun store(ctx: Context, pkg: String) = of(ctx).getBoolean("store_$pkg", true)
     fun setStore(ctx: Context, pkg: String, on: Boolean) = of(ctx).edit().putBoolean("store_$pkg", on).apply()
+    /** Whether an app that can be searched is among Search in apps (search/InApps), and their order. */
+    fun inApp(ctx: Context, pkg: String) = of(ctx).getBoolean("in_app_$pkg", true)
+    fun setInApp(ctx: Context, pkg: String, on: Boolean) = of(ctx).edit().putBoolean("in_app_$pkg", on).apply()
+    fun inAppsOrder(ctx: Context) = of(ctx).getString("in_apps_order", "")!!.split(',').filter { it.isNotEmpty() }
+    fun setInAppsOrder(ctx: Context, pkgs: List<String>) = of(ctx).edit().putString("in_apps_order", pkgs.joinToString(",")).apply()
+    /** The results' sections: the best matches first, or always in the user's own order (search/Order). */
+    fun bestFirst(ctx: Context) = of(ctx).getBoolean("results_best_first", true)
+    fun setBestFirst(ctx: Context, on: Boolean) = of(ctx).edit().putBoolean("results_best_first", on).apply()
+    fun resultsOrder(ctx: Context): List<Kind> = com.bompotis.etesian.glance.search.Order.parse(of(ctx).getString("results_order", "")!!)
+    fun setResultsOrder(ctx: Context, order: List<String>) = of(ctx).edit().putString("results_order", order.joinToString(",")).putBoolean("results_best_first", false).apply()
+    /** The results from the bottom of the screen up: the first one by the keyboard. */
+    fun resultsUp(ctx: Context) = of(ctx).getBoolean("results_up", false)
+    fun setResultsUp(ctx: Context, on: Boolean) = of(ctx).edit().putBoolean("results_up", on).apply()
+    /** Apps and shortcuts found as icons, several on a line, instead of a row each. */
+    fun smallResults(ctx: Context) = of(ctx).getBoolean("results_small", false)
+    fun setSmallResults(ctx: Context, on: Boolean) = of(ctx).edit().putBoolean("results_small", on).apply()
+    /** The size of the results' icons where they stand side by side, in dp ([Tiles]). */
+    fun iconSize(ctx: Context) = of(ctx).getInt("results_icon", Tiles.DEFAULT).coerceIn(Tiles.MIN, Tiles.MAX)
+    fun setIconSize(ctx: Context, dp: Int) = of(ctx).edit().putInt("results_icon", dp).apply()
+    fun smallKinds(ctx: Context): Set<Kind> = if (smallResults(ctx)) setOf(Kind.APP, Kind.SHORTCUT) else emptySet()
     fun googleNews(ctx: Context) = of(ctx).getBoolean(GOOGLE_NEWS, true)
     fun feeds(ctx: Context) = of(ctx).getBoolean(FEEDS, true)
     fun topics(ctx: Context): Set<String> =

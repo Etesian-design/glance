@@ -331,8 +331,29 @@
     <string name="act_delete_q">Delete %1$s? It can\'t be undone.</string>
     <string name="act_delete_failed">It could not be deleted</string>
     <!-- Apps to install -->
-    <string name="search_store_for">Search %1$s for “%2$s”</string>
     <string name="stores">Apps to install</string>
     <string name="store_answers">Its apps show among the results</string>
-    <string name="store_searches">A row that searches there</string>
+    <!-- Order and look of the results, Search in apps -->
+    <string name="results_look">Order and look</string>
+    <string name="results_direction">Direction</string>
+    <string name="results_down">Top to bottom</string>
+    <string name="results_up">Bottom to top</string>
+    <string name="results_up_summary">The first result is the lowest, by the keyboard</string>
+    <string name="results_down_summary">The first result is under the search bar</string>
+    <string name="results_small">Apps and shortcuts as icons</string>
+    <string name="results_small_summary">Side by side, as many on a line as fit, instead of a row each</string>
+    <string name="results_icon">Icon size</string>
+    <string name="results_icon_summary">Also of the icons under Search in apps</string>
+    <string name="results_best_first">Best matches first</string>
+    <string name="results_best_first_summary">Apps, then what matches best, then the web. Off: always the order below</string>
+    <string name="results_order">Order</string>
+    <string name="results_order_note">Drag the sections. The first result is also what Enter opens.</string>
+    <string name="search_in_apps">Search in apps</string>
+    <string name="search_in_apps_summary">An icon per app: a tap searches there for what you typed</string>
+    <string name="search_in_apps_which">Which apps</string>
+    <string name="search_in_apps_note">Every app on the phone that lets others search in it. Drag them into order.</string>
+    <string name="search_in_apps_none">No app here lets others search in it.</string>
+    <string name="act_search_in">Search in %1$s</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
 </resources>

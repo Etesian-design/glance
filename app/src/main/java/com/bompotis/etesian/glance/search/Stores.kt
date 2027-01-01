@@ -4,12 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.bompotis.etesian.glance.Prefs
-import com.bompotis.etesian.glance.R
 
 /**
- * Apps to install, from the stores on the phone, each with its own switch (Settings → What search looks through).
- * Etesian Store says what it has for a query, so its apps are results; the others let no app search them, and get a
- * row that opens their own search. Any store that takes "market://search" is one: Play Store, F-Droid, Aurora...
+ * Apps to install (Settings → What search looks through). Etesian Store says what it has for a query, so its apps are
+ * results; the others let no app search them, and are searched in their own screen ([InAppsSource]). Any store that takes
+ * "market://search" is one: Play Store, F-Droid, Aurora...
  */
 object StoresSource : Source {
     override val kind = Kind.STORE
@@ -29,10 +28,7 @@ object StoresSource : Source {
         return listOfNotNull(own) + others.map { Store(it, name(it), false) }.sortedBy { it.name.lowercase() }
     }
 
-    override fun available(ctx: Context) = installed(ctx).any { Prefs.store(ctx, it.pkg) }
-
-    /** Not an app but the row that opens another store's search. */
-    fun elsewhere(r: Result) = r.kind == Kind.STORE && "app" !in r.about
+    override fun available(ctx: Context) = installed(ctx).any { it.answers && Prefs.store(ctx, it.pkg) }
 
     /** A search in a store's own screen. */
     fun look(query: String, pkg: String? = null): Intent =
@@ -40,15 +36,7 @@ object StoresSource : Source {
 
     override fun search(ctx: Context, query: String, limit: Int): List<Result> {
         val q = query.trim()
-        if (q.length < MIN_LETTERS) return emptyList()
-        val on = installed(ctx).filter { Prefs.store(ctx, it.pkg) }
-        // the rows that search elsewhere always have their place: the results leave room for them
-        val rows = on.filter { !it.answers }.take(limit - 1).map { s ->
-            Result(Kind.STORE, ctx.getString(R.string.search_store_for, s.name, q), pkg = s.pkg, score = 1,
-                open = Open.intent(ctx, look(q, s.pkg)), key = "store:${s.pkg}", about = mapOf("query" to q))
-        }
-        val found = if (on.none { it.answers }) emptyList() else runCatching { ask(ctx, q, limit - rows.size) }.getOrDefault(emptyList())
-        return found + rows
+        return if (q.length < MIN_LETTERS) emptyList() else runCatching { ask(ctx, q, limit) }.getOrDefault(emptyList())
     }
 
     private fun ask(ctx: Context, q: String, limit: Int): List<Result> {

@@ -18,7 +18,7 @@ import com.bompotis.etesian.glance.search.Searcher
  *   changes are announced on [NEWS].
  * - call `search` (arg: the query; extras "perSection"): "sections", each with "kind", "title" and "results"
  *   (Result.toBundle). Kinds CHAT (earlier chats with the assistant) and ASK (ask it), both through Etesian Messaging and only with it
- *   installed, come with WEB unless "ai" is true;
+ *   installed, come with WEB unless "ai" is true; SEARCH_IN (the query in other apps' own search) is meant as icons;
  *   unknown kinds are plain strings to a launcher, shown with Glance's icon; `actions` (extras: a result): what a hold
  *   on it offers; `refresh` (arg "force"); `fewer` (arg: a story's link); `state`.
  * A story's or result's "open" is an intent URI for Glance's [Open] activity, to start as is.

@@ -17,14 +17,18 @@ Type a few letters and Glance looks everywhere at once, best matches first:
 | Settings | the Settings pages people look for (Wi-Fi, Battery, Developer options…) | — |
 | Files | by name | all files access |
 | News | today's stories and the Feeds app's posts | — |
-| Apps to install | what [Etesian Store](https://github.com/Etesian-design/store) has and the phone does not; for Play Store, F-Droid and other stores a row that searches there. Each store has a switch | a store |
+| Apps to install | what [Etesian Store](https://github.com/Etesian-design/store) has and the phone does not | Etesian Store |
 | Chats | your conversations with AI agents, by what was said | Etesian Messaging, with an agent set up in it |
 | Ask | the query sent to your main agent | Etesian Messaging, with an agent set up in it |
 | Web | the query in the chosen search engine (DuckDuckGo by default), its results opened in the browser; suggestions are opt-in | — |
+| Search in apps | an icon for every app that lets others search in it (YouTube, Maps, Gmail, Play Store, F-Droid…): a tap searches there for what you typed. Settings choose which apps, and their order | — |
 
 Matching is Sesame's: the start of the name, the start of any word, initials (`gm` → Google Maps), or several
 words each starting a word (`ma ka` → Maria Karra); letters in order only as a last resort. Enter opens the first
-result. Nothing typed leaves the phone unless web suggestions are switched on.
+result, and the name of an app alone also finds its shortcuts. Nothing typed leaves the phone unless web suggestions are switched on.
+
+Settings → Order and look: the sections best matches first or in an order of your own, from the top down or from the bottom
+up (the first result by the keyboard), and apps and shortcuts as icons side by side, as small as you like. A preview shows each change.
 
 Hold a result for what else can be done with it: call or write to a contact, copy, share or delete a text, share or delete
 a file, open a story in the browser, take a notification out of the search, uninstall an app.

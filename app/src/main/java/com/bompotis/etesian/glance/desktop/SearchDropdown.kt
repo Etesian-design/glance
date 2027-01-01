@@ -9,7 +9,11 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
+import com.bompotis.etesian.glance.Prefs
+import com.bompotis.etesian.glance.Tiles
 import com.bompotis.etesian.glance.Ui
+import com.bompotis.etesian.glance.resultIcon
+import com.bompotis.etesian.glance.search.Kind
 import com.bompotis.etesian.glance.search.Result
 import com.bompotis.etesian.glance.search.Searcher
 
@@ -37,15 +41,19 @@ class SearchDropdown(private val anchor: View, private val hold: (Result) -> Uni
     fun show(sections: List<Searcher.Section>) {
         list.removeAllViews()
         first = sections.firstNotNullOfOrNull { s -> s.results.firstOrNull { !it.asks } }
+        val w = maxOf(anchor.width, px(420))
         sections.filter { it.results.isNotEmpty() }.forEach { s ->
             list.addView(TextView(ctx).apply {
                 text = s.title; isAllCaps = true; letterSpacing = 0.08f; textSize = 11f; typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Ui.color(ctx, Ui.ACCENT)); setPadding(px(16), px(8), px(16), px(2))
             })
-            s.results.take(5).forEach { r -> list.addView(row(r)) }
+            val small = s.kind == Kind.SEARCH_IN || s.kind in Prefs.smallKinds(ctx)
+            if (small) Tiles.columns(ctx, w, Prefs.iconSize(ctx)).let { n -> s.results.chunked(n).take(2).forEach { l ->
+                list.addView(LinearLayout(ctx).also { Tiles.fill(it, l, n, Prefs.iconSize(ctx), { r -> resultIcon(ctx, r) }, { r -> hide(); pick(r) }, { r -> hide(); hold(r) }) })
+            } }
+            else s.results.take(5).forEach { r -> list.addView(row(r)) }
         }
         if (list.childCount == 0) { hide(); return }
-        val w = maxOf(anchor.width, px(420))
         popup.width = w
         popup.height = -2
         // as tall as the window lets it be

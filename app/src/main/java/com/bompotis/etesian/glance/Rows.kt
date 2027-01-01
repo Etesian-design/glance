@@ -34,6 +34,8 @@ class Rows(
         class Heading(val text: String) : Row()
         class StoryRow(val story: Story, val lead: Boolean) : Row()
         class ResultRow(val result: Result) : Row()
+        /** A line of results as icons ([Tiles]). */
+        class TileRow(val results: List<Result>) : Row()
         class SetupCard(val needs: List<Setup.Need>) : Row()
         class Status(val text: String) : Row()
         /** The assistant's summary of the news ([SummaryView]). */
@@ -66,21 +68,27 @@ class Rows(
         notifyDataSetChanged()
     }
 
-    fun showResults(sections: List<Searcher.Section>) {
-        rows = buildList {
-            sections.forEach { s ->
-                add(Row.Heading(s.title))
-                s.results.forEach { add(Row.ResultRow(it)) }
-            }
+    /** [up]: the list is laid out from the bottom up, so a heading comes after what stands under it. [small]: sections shown as icons. */
+    fun showResults(sections: List<Searcher.Section>, up: Boolean, small: Set<Kind>, width: Int) {
+        size = Prefs.iconSize(activity); columns = Tiles.columns(activity, width, size)
+        rows = sections.flatMap { s ->
+            val (tiles, lines) = s.results.partition { s.kind in small && !it.asks }
+            val found = tiles.chunked(columns).map { Row.TileRow(it) } + lines.map { Row.ResultRow(it) }
+            if (up) found + Row.Heading(s.title) else listOf(Row.Heading(s.title)) + found
         }
         notifyDataSetChanged()
     }
+
+    private var columns = 5
+    private var size = Tiles.DEFAULT
 
     /** The summary, or what is going on with it, is another. */
     fun summaryChanged() { rows.indexOf(Row.Summary).takeIf { it >= 0 }?.let { notifyItemChanged(it, Unit) } }
 
     /** The result Enter opens: the top one, whatever it is, but for a row that asks the user to allow more. */
-    val first get() = (rows.firstOrNull { it is Row.ResultRow && !it.result.asks } as? Row.ResultRow)?.result
+    val first get() = rows.firstNotNullOfOrNull { r ->
+        when (r) { is Row.ResultRow -> r.result.takeIf { !it.asks }; is Row.TileRow -> r.results.first(); else -> null }
+    }
 
     /** Ask as you type: the answer so far under the Ask row ([Preview]); null puts the query back. */
     var preview: String? = null
@@ -92,17 +100,13 @@ class Rows(
 
     override fun getItemCount() = rows.size
     override fun getItemViewType(position: Int) = when (rows[position]) {
-        is Row.Heading -> 0; is Row.StoryRow -> 1; is Row.ResultRow -> 2; is Row.SetupCard -> 3; is Row.Status -> 4; is Row.Cards -> 5; Row.Summary -> 6
+        is Row.Heading -> 0; is Row.StoryRow -> 1; is Row.ResultRow -> 2; is Row.SetupCard -> 3; is Row.Status -> 4; is Row.Cards -> 5; Row.Summary -> 6; is Row.TileRow -> 7
     }
 
     private class Holder(v: View) : RecyclerView.ViewHolder(v)
 
     override fun onCreateViewHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder = Holder(when (type) {
-        0 -> text(13f, Ui.ACCENT, bold = true).apply {
-            setPadding(px(16), px(18), px(16), px(6))
-            isAllCaps = true
-            letterSpacing = 0.06f
-        }
+        0 -> heading(activity)
         5 -> cardStrip.view.apply {
             (parent as? ViewGroup)?.removeView(this)
             layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -120,17 +124,14 @@ class Rows(
             is Row.Status -> (h.itemView as TextView).text = r.text
             is Row.StoryRow -> bindStory(h.itemView as LinearLayout, r)
             is Row.ResultRow -> bindResult(h.itemView as LinearLayout, r.result)
+            is Row.TileRow -> Tiles.fill(h.itemView as LinearLayout, r.results, columns, size, ::iconFor, activity::openResult, activity::resultMenu)
             is Row.SetupCard -> bindSetup(h.itemView as LinearLayout, r.needs)
             is Row.Cards -> cardStrip.show(r.cards)
             Row.Summary -> (h.itemView as SummaryView).show()
         }
     }
 
-    private fun text(size: Float, color: Int, bold: Boolean = false) = TextView(activity).apply {
-        textSize = size
-        setTextColor(Ui.color(activity, color))
-        if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
+    private fun text(size: Float, color: Int, bold: Boolean = false) = text(activity, size, color, bold)
 
     private fun bindStory(row: LinearLayout, r: Row.StoryRow) {
         row.removeAllViews()
@@ -175,47 +176,14 @@ class Rows(
     }
 
     private fun bindResult(row: LinearLayout, r: Result) {
-        row.removeAllViews()
-        row.orientation = LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(px(16), px(8), px(16), px(8))
+        fill(row, r, preview?.takeIf { r.kind == Kind.ASK && !r.asks })
         row.background = ripple()
-        val icon = ImageView(activity)
-        row.addView(icon, LinearLayout.LayoutParams(px(40), px(40)).apply { marginEnd = px(14) })
-        icon.setImageDrawable(iconFor(r))
-        val texts = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(text(16f, if (r.asks) Ui.ACCENT else Ui.PRIMARY).apply { text = r.title; maxLines = if (r.asks) 3 else 1; ellipsize = TextUtils.TruncateAt.END })
-        val answer = preview?.takeIf { r.kind == Kind.ASK && !r.asks }
-        val sub = answer?.trim()?.replace(Regex("\\s+"), " ")?.ifEmpty { "…" } ?: r.subtitle
-        if (sub.isNotEmpty()) texts.addView(text(13.5f, if (answer != null) Ui.PRIMARY else Ui.SECONDARY).apply {
-            text = sub; maxLines = if (answer != null) 4 else 2; ellipsize = TextUtils.TruncateAt.END
-        })
-        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (r.time > 0 && r.kind in setOf(Kind.MESSAGE, Kind.NOTIFICATION, Kind.FILE, Kind.NEWS, Kind.FEED, Kind.CHAT))
-            row.addView(text(12f, Ui.SECONDARY).apply { text = Ui.ago(r.time); setPadding(px(8), 0, 0, 0) })
         row.contentDescription = "result:${r.kind.name.lowercase()}:${r.title}"
         row.setOnClickListener { activity.openResult(r) }
         row.setOnLongClickListener { activity.resultMenu(r); true }
     }
 
-    private fun iconFor(r: Result): Drawable {
-        if (r.pkg.isNotEmpty()) runCatching { return squircleIcon(activity, r.pkg) }
-        val res = when (r.kind) {
-            Kind.WEB -> R.drawable.ic_search
-            Kind.FILE -> R.drawable.ic_file
-            Kind.NEWS, Kind.FEED -> R.drawable.ic_news
-            else -> 0
-        }
-        if (res != 0) {
-            val glyph = activity.getDrawable(res)!!.mutate()
-            // A search engine's suggestions stay small bare glyphs under the "Search the web" row; every other result
-            // sits on a lit squircle, as on the N9 (rule 30: squircles for icons).
-            if (r.kind == Kind.WEB && r.key.startsWith("suggest:"))
-                return android.graphics.drawable.InsetDrawable(glyph.apply { setTint(Ui.color(activity, Ui.SECONDARY)) }, px(10))
-            return GlyphTile(glyph.apply { setTint(android.graphics.Color.WHITE) }, 0xFF3A3A3A.toInt())
-        }
-        return Letter(activity, r.title, Ui.color(activity, Ui.ACCENT))
-    }
+    private fun iconFor(r: Result) = resultIcon(activity, r)
 
     private fun bindSetup(row: LinearLayout, needs: List<Setup.Need>) {
         row.removeAllViews()
@@ -245,6 +213,68 @@ class Rows(
         val a = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
         return a.getDrawable(0).also { a.recycle() }
     }
+
+    /** How a heading and a result look, here and in the settings' preview. */
+    companion object {
+        private fun text(ctx: android.content.Context, size: Float, color: Int, bold: Boolean = false) = TextView(ctx).apply {
+            textSize = size
+            setTextColor(Ui.color(ctx, color))
+            if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        fun heading(ctx: android.content.Context): TextView = text(ctx, 13f, Ui.ACCENT, bold = true).apply {
+            fun px(dp: Int) = (dp * resources.displayMetrics.density).toInt()
+            setPadding(px(16), px(18), px(16), px(6))
+            isAllCaps = true
+            letterSpacing = 0.06f
+        }
+
+        /** [answer]: what an agent has said so far, in place of the second line. */
+        fun fill(row: LinearLayout, r: Result, answer: String? = null) {
+            val ctx = row.context
+            fun px(dp: Int) = (dp * ctx.resources.displayMetrics.density).toInt()
+            row.removeAllViews()
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(px(16), px(8), px(16), px(8))
+            row.addView(ImageView(ctx).apply { setImageDrawable(resultIcon(ctx, r)) }, LinearLayout.LayoutParams(px(40), px(40)).apply { marginEnd = px(14) })
+            val texts = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            texts.addView(text(ctx, 16f, if (r.asks) Ui.ACCENT else Ui.PRIMARY).apply { text = r.title; maxLines = if (r.asks) 3 else 1; ellipsize = TextUtils.TruncateAt.END })
+            val sub = answer?.trim()?.replace(Regex("\\s+"), " ")?.ifEmpty { "…" } ?: r.subtitle
+            if (sub.isNotEmpty()) texts.addView(text(ctx, 13.5f, if (answer != null) Ui.PRIMARY else Ui.SECONDARY).apply {
+                text = sub; maxLines = if (answer != null) 4 else 2; ellipsize = TextUtils.TruncateAt.END
+            })
+            row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (r.time > 0 && r.kind in setOf(Kind.MESSAGE, Kind.NOTIFICATION, Kind.FILE, Kind.NEWS, Kind.FEED, Kind.CHAT))
+                row.addView(text(ctx, 12f, Ui.SECONDARY).apply { text = Ui.ago(r.time); setPadding(px(8), 0, 0, 0) })
+        }
+    }
+}
+
+/** Apps' icons as drawn: each section that answers draws the results again. Emptied when Glance comes back in front. */
+val icons = LruCache<String, Drawable>(60)
+
+/** A result's icon: its app's, else a glyph for its kind, else its first letter. */
+fun resultIcon(ctx: android.content.Context, r: Result): Drawable {
+    if (r.pkg.isNotEmpty()) runCatching {
+        val d = icons.get(r.pkg) ?: squircleIcon(ctx, r.pkg).also { icons.put(r.pkg, it) }
+        return d.constantState?.newDrawable(ctx.resources) ?: d
+    }
+    val res = when (r.kind) {
+        Kind.WEB -> R.drawable.ic_search
+        Kind.FILE -> R.drawable.ic_file
+        Kind.NEWS, Kind.FEED -> R.drawable.ic_news
+        else -> 0
+    }
+    if (res != 0) {
+        val glyph = ctx.getDrawable(res)!!.mutate()
+        // A search engine's suggestions stay small bare glyphs under the "Search the web" row; every other result
+        // sits on a lit squircle, as on the N9 (rule 30: squircles for icons).
+        if (r.kind == Kind.WEB && r.key.startsWith("suggest:"))
+            return android.graphics.drawable.InsetDrawable(glyph.apply { setTint(Ui.color(ctx, Ui.SECONDARY)) }, (10 * ctx.resources.displayMetrics.density).toInt())
+        return GlyphTile(glyph.apply { setTint(android.graphics.Color.WHITE) }, 0xFF3A3A3A.toInt())
+    }
+    return Letter(ctx, r.title, Ui.color(ctx, Ui.ACCENT))
 }
 
 /** A superellipse (n = 2.8), the N9's squircle, filling [b]. */
@@ -281,7 +311,7 @@ class GlyphTile(private val glyph: Drawable, private val color: Int) : Drawable(
 fun squircleIcon(ctx: android.content.Context, pkg: String): Drawable {
     val icon = ctx.packageManager.getApplicationIcon(pkg)
     if (icon !is android.graphics.drawable.AdaptiveIconDrawable) return icon
-    val n = (48 * ctx.resources.displayMetrics.density).toInt()
+    val n = (64 * ctx.resources.displayMetrics.density).toInt()
     // the layers reach past the shape by a quarter on every side
     val over = (n * android.graphics.drawable.AdaptiveIconDrawable.getExtraInsetFraction()).toInt()
     val whole = android.graphics.Bitmap.createBitmap(n, n, android.graphics.Bitmap.Config.ARGB_8888)

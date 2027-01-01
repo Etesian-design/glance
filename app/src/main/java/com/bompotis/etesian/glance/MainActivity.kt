@@ -51,6 +51,7 @@ class MainActivity : Activity() {
 
     private lateinit var field: EditText
     private lateinit var action: ImageButton
+    private lateinit var list: RecyclerView
     private val adapter by lazy { Rows(this, ::onStoryMenu) }
     private val main = Handler(Looper.getMainLooper())
     private val searcher = Executors.newSingleThreadExecutor()
@@ -69,7 +70,7 @@ class MainActivity : Activity() {
         }
         searchBarView = searchBar()
         root.addView(searchBarView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val list = RecyclerView(this).apply {
+        list = RecyclerView(this).apply {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = this@MainActivity.adapter
             clipToPadding = false
@@ -247,6 +248,7 @@ class MainActivity : Activity() {
         val changed = q.trim() != query
         query = q.trim()
         updateAction()
+        fresh = fresh || changed
         if (changed || asking == null && askAnswer.isEmpty()) askLater()
         val seq = ++searchSeq
         typedAt = android.os.SystemClock.uptimeMillis(); entered = false; arrived = false; main.removeCallbacks(openTop)
@@ -256,7 +258,8 @@ class MainActivity : Activity() {
             searcher.execute {
                 if (seq != searchSeq) return@execute
                 // Each source's results as they come: the phone's own at once, the web when it answers.
-                val last = Searcher.search(this, query, stale = { seq != searchSeq }) { sections ->
+                val last = Searcher.search(this, query, order = if (Prefs.bestFirst(this)) null else Prefs.resultsOrder(this),
+                    small = Prefs.smallKinds(this), most = Tiles.columns(this, list.width, Prefs.iconSize(this)) * Tiles.LINES, stale = { seq != searchSeq }) { sections ->
                     main.post { if (seq == searchSeq) results(sections) }
                 }
                 // The final answer even when no source found anything (the last query's results must not stay).
@@ -297,12 +300,22 @@ class MainActivity : Activity() {
         if (hasFocus && android.os.SystemClock.elapsedRealtime() < allowingUntil) summarise()
     }
 
+    /** The first results of what was just typed: the list goes back to its start. */
+    private var fresh = false
+    /** From the top down, or (the results only) from the bottom up. */
+    private fun direction(up: Boolean) { (list.layoutManager as LinearLayoutManager).reverseLayout = up }
+
     /** On a desktop the results drop down under the title bar's search; on the phone they replace the news. */
     private fun results(sections: List<Searcher.Section>) {
         arrived = true
         permitShown = sections.any { s -> s.results.any { it.asks } }
         val dd = dropdown
-        if (dd != null && desktop != null) dd.show(sections) else adapter.showResults(sections)
+        if (dd != null && desktop != null) dd.show(sections) else {
+            val up = Prefs.resultsUp(this)
+            direction(up)
+            adapter.showResults(sections, up, Prefs.smallKinds(this) + Kind.SEARCH_IN, list.width)
+            if (fresh) { fresh = false; list.scrollToPosition(0) }
+        }
         if (entered && android.os.SystemClock.uptimeMillis() - typedAt >= ENTER_WAIT_MS) openTop.run()
     }
 
@@ -382,7 +395,10 @@ class MainActivity : Activity() {
         summaryShown = Prefs.summary(this)
         desktop?.let { it.show(stories, com.bompotis.etesian.glance.cards.CardsStore.cards(this), summaryShown); return }
         val cards = if (com.bompotis.etesian.glance.cards.CardsHost.glanceDraws(false, launcher)) com.bompotis.etesian.glance.cards.CardsStore.cards(this) else emptyList()
+        val back = (list.layoutManager as LinearLayoutManager).reverseLayout
+        direction(false)
         adapter.showNews(stories, NewsStore.refreshing, NewsStore.lastRefresh(this), Setup.missing(this), cards, summaryShown)
+        if (back) list.scrollToPosition(0)
     }
 
     private var menuFor = 0
@@ -422,6 +438,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        icons.evictAll()
         NewsStore.listen(newsChanged)
         Summaries.listen(summaryChanged)
         NewsStore.refresh(this)

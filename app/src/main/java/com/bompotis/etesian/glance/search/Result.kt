@@ -22,6 +22,8 @@ enum class Kind(val section: String) {
     /** The query asked of the assistant in Etesian Messaging; sits by the web search. */
     ASK("Ask"),
     WEB("Web"),
+    /** The query in another app's own search ([InAppsSource]): icons, not rows. */
+    SEARCH_IN("Search in apps"),
 }
 
 /**

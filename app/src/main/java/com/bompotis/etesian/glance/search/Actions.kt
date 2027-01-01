@@ -49,6 +49,7 @@ object Actions {
         Kind.NEWS, Kind.FEED -> news(ctx, r)
         Kind.CHAT -> listOf(Action(ctx.getString(R.string.act_open), open = r.open), copy(ctx, r.subtitle.ifEmpty { r.title }), share(ctx, r.subtitle.ifEmpty { r.title }))
         Kind.STORE -> store(ctx, r)
+        Kind.SEARCH_IN -> listOf(Action(ctx.getString(R.string.act_search_in, r.title), open = r.open), copy(ctx, r.about["query"].orEmpty())) + app(ctx, r.pkg, uninstall = false)
         Kind.ASK, Kind.WEB -> listOf(Action(ctx.getString(R.string.act_open), open = r.open), copy(ctx, r.about["query"] ?: r.title))
     }
 
@@ -134,8 +135,6 @@ object Actions {
 
     /** An app to install: installing it is the store's own button. Other stores may have it too. */
     private fun store(ctx: Context, r: Result): List<Action> {
-        if (r.about["app"] == null) return listOf(Action(ctx.getString(R.string.act_open), open = r.open), copy(ctx, r.about["query"] ?: r.title),
-            Action(ctx.getString(R.string.act_app_info), open = Open.intent(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", r.pkg, null)))))
         val site = r.about["website"].orEmpty()
         return listOfNotNull(Action(ctx.getString(R.string.act_see_store), open = r.open, changes = true),
             Action(ctx.getString(R.string.act_website), site, open = Open.intent(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(site)))).takeIf { site.startsWith("https://") || site.startsWith("http://") },

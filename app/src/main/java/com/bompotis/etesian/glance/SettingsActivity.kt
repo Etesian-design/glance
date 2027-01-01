@@ -37,6 +37,9 @@ import com.bompotis.etesian.glance.search.Kind
 import com.bompotis.etesian.glance.search.Messaging
 import com.bompotis.etesian.glance.search.Open
 import com.bompotis.etesian.glance.search.ShortcutsSource
+import com.bompotis.etesian.glance.search.InAppsSource
+import com.bompotis.etesian.glance.settings.DragList
+import com.bompotis.etesian.glance.settings.ResultsPreview
 import com.bompotis.etesian.glance.settings.Kit
 import java.util.concurrent.Executors
 
@@ -165,6 +168,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun page(id: String): View = when (id) {
         "search_in" -> searchIn()
+        "results" -> results()
+        "in_apps" -> inApps()
         "cards" -> cards()
         "teams" -> teams()
         "stocks" -> stocks()
@@ -196,6 +201,9 @@ class SettingsActivity : AppCompatActivity() {
 
         addView(Kit.header(c, s(R.string.search)))
         addView(Kit.row(c, s(R.string.search_covers), searchCovers()) { open("search_in") })
+        addView(Kit.row(c, s(R.string.results_look), listOfNotNull(s(if (Prefs.resultsUp(c)) R.string.results_up else R.string.results_down),
+            s(R.string.results_best_first).takeIf { Prefs.bestFirst(c) }, s(R.string.results_small).takeIf { Prefs.smallResults(c) })
+            .joinToString(", ") { it }) { open("results") })
         val engines = listOf("DuckDuckGo", "Startpage", "Brave Search", "Google", "Bing")
         val urls = listOf(Prefs.DUCKDUCKGO, "https://www.startpage.com/do/search?q=%s", "https://search.brave.com/search?q=%s",
             "https://www.google.com/search?q=%s", "https://www.bing.com/search?q=%s")
@@ -288,7 +296,8 @@ class SettingsActivity : AppCompatActivity() {
         val on = listOf(s(R.string.source_apps)) + Setup.Need.entries.filter { Prefs.source(c, it.kind) && Setup.allowed(c, it) }.map { s(it.label) } +
             listOfNotNull(s(R.string.source_messages).takeIf { Prefs.source(c, Kind.MESSAGE) && Messaging.available(c) },
                 s(R.string.source_settings).takeIf { Prefs.source(c, Kind.SETTING) }, s(R.string.source_news).takeIf { Prefs.source(c, Kind.NEWS) }) +
-            com.bompotis.etesian.glance.search.StoresSource.installed(c).filter { Prefs.store(c, it.pkg) }.map { it.name }
+            com.bompotis.etesian.glance.search.StoresSource.installed(c).filter { it.answers && Prefs.store(c, it.pkg) }.map { it.name } +
+            listOfNotNull(s(R.string.search_in_apps).takeIf { Prefs.source(c, Kind.SEARCH_IN) })
         return on.joinToString(", ")
     }
 
@@ -312,12 +321,56 @@ class SettingsActivity : AppCompatActivity() {
         addView(Kit.switch(c, s(R.string.source_settings), null, Prefs.source(c, Kind.SETTING)) { Prefs.setSource(c, Kind.SETTING, it) })
         addView(Kit.row(c, s(R.string.source_shortcuts),
             s(if (ShortcutsSource.available(c)) R.string.shortcuts_on else R.string.shortcuts_off), chevron = false) {}.apply { isClickable = false })
-        val stores = com.bompotis.etesian.glance.search.StoresSource.installed(c)
+        val stores = com.bompotis.etesian.glance.search.StoresSource.installed(c).filter { it.answers }
         if (stores.isNotEmpty()) addView(Kit.header(c, s(R.string.stores)))
-        stores.forEach { st -> addView(Kit.switch(c, st.name, s(if (st.answers) R.string.store_answers else R.string.store_searches),
+        stores.forEach { st -> addView(Kit.switch(c, st.name, s(R.string.store_answers),
             Prefs.store(c, st.pkg)) { Prefs.setStore(c, st.pkg, it) }) }
         addView(Kit.header(c, s(R.string.news)))
         addView(Kit.switch(c, s(R.string.source_news), s(R.string.source_news_summary), Prefs.source(c, Kind.NEWS)) { Prefs.setSource(c, Kind.NEWS, it) })
+        addView(Kit.header(c, s(R.string.search_in_apps)))
+        addView(Kit.switch(c, s(R.string.search_in_apps), s(R.string.search_in_apps_summary), Prefs.source(c, Kind.SEARCH_IN)) { Prefs.setSource(c, Kind.SEARCH_IN, it); reload() })
+        if (Prefs.source(c, Kind.SEARCH_IN)) addView(Kit.row(c, s(R.string.search_in_apps_which),
+            InAppsSource.chosen(c).joinToString(", ") { it.name }.ifEmpty { s(R.string.none_on) }) { open("in_apps") })
+    }
+
+    /** Which apps are searched in, and their order. */
+    private fun inApps() = scroll(s(R.string.search_in_apps)) {
+        val c = this@SettingsActivity
+        val apps = InAppsSource.ordered(c, fresh = true)
+        addView(Kit.note(c, s(if (apps.isEmpty()) R.string.search_in_apps_none else R.string.search_in_apps_note)))
+        addView(DragList(c) { Prefs.setInAppsOrder(c, it) }.apply {
+            apps.forEach { a -> add(a.pkg, a.name, Kit.switch(c, a.name, null, Prefs.inApp(c, a.pkg)) { Prefs.setInApp(c, a.pkg, it) }) }
+        })
+    }
+
+    /** How the results are laid out: the direction, the size, the order of the sections. */
+    private fun results() = scroll(s(R.string.results_look)) {
+        val c = this@SettingsActivity
+        val up = Prefs.resultsUp(c)
+        // it stays in view under the options, which scroll behind it
+        val preview = ResultsPreview(c)
+        addView(preview.also { p ->
+            p.translationZ = 4 * resources.displayMetrics.density; p.outlineProvider = null
+            p.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                val page = p.parent?.parent as? ScrollView ?: return@addOnLayoutChangeListener
+                fun stay() { p.translationY = (page.scrollY - p.top).coerceAtLeast(0).toFloat() }
+                stay(); page.setOnScrollChangeListener { _, _, _, _, _ -> stay() }
+            }
+        })
+        addView(Kit.header(c, s(R.string.results_direction)))
+        addView(Kit.segmented(c, listOf(s(R.string.results_down), s(R.string.results_up)), if (up) 1 else 0) { Prefs.setResultsUp(c, it == 1); reload() })
+        addView(Kit.note(c, s(if (up) R.string.results_up_summary else R.string.results_down_summary)))
+        addView(Kit.switch(c, s(R.string.results_small), s(R.string.results_small_summary), Prefs.smallResults(c)) { Prefs.setSmallResults(c, it) })
+        addView(Kit.slider(c, s(R.string.results_icon), s(R.string.results_icon_summary), Tiles.MIN, Tiles.MAX, Prefs.iconSize(c)) { Prefs.setIconSize(c, it) })
+        addView(Kit.header(c, s(R.string.results_order)))
+        addView(Kit.switch(c, s(R.string.results_best_first), s(R.string.results_best_first_summary), Prefs.bestFirst(c)) { Prefs.setBestFirst(c, it); reload() })
+        addView(Kit.note(c, s(R.string.results_order_note)))
+        // dragging one is choosing an order of one's own
+        addView(DragList(c) { Prefs.setResultsOrder(c, it); reload() }.apply {
+            Prefs.resultsOrder(c).forEach { k -> add(k.name, k.section, Kit.row(c, k.section, null, chevron = false) {}.apply { isClickable = false }) }
+            alpha = if (Prefs.bestFirst(c)) 0.45f else 1f
+            covered = { preview.height }
+        })
     }
 
     // ── Cards ───────────────────────────────────────────────────────────────────────────────────────────────────────

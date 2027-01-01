@@ -43,6 +43,7 @@ object AppsSource : Source {
  * to shortcuts (ACCESS_SHORTCUTS, granted to Glance on Etesian by the platform key).
  */
 object ShortcutsSource : Source {
+    private const val OF_APP = Match.CONTAINS - 10
     override val kind = Kind.SHORTCUT
     override fun available(ctx: Context) =
         runCatching { ctx.getSystemService(LauncherApps::class.java).hasShortcutHostPermission() }.getOrDefault(false)
@@ -69,6 +70,8 @@ object ShortcutsSource : Source {
                     val rest = Match.score(tokens.drop(1).joinToString(" "), label)
                     if (rest > Match.NONE) score = maxOf(score, rest + 5)
                 }
+                // the app alone: what it offers, under shortcuts found by their own name
+                if (score == Match.NONE && query.trim().length >= 2 && Match.score(query, app) >= Match.INITIALS) score = OF_APP
                 if (score == Match.NONE) return@mapNotNull null
                 Result(Kind.SHORTCUT, label, app, s.`package`, score = score,
                     open = Open.shortcut(ctx, s.`package`, s.id, um.getSerialNumberForUser(s.userHandle)),

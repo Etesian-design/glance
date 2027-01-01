@@ -106,6 +106,22 @@ object Kit {
         setOnClickListener { sw.isChecked = !sw.isChecked; changed(sw.isChecked) }
     }
 
+    /** A slider, [min] to [max]: [changed] follows the finger. */
+    fun slider(ctx: Context, title: String, summary: String?, min: Int, max: Int, now: Int, changed: (Int) -> Unit): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(ctx.px(16f), ctx.px(8f), ctx.px(16f), ctx.px(8f))
+        addView(texts(ctx, title, summary))
+        addView(android.widget.SeekBar(ctx).apply {
+            this.min = min; this.max = max; progress = now
+            contentDescription = "slider:$title"
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: android.widget.SeekBar, v: Int, user: Boolean) { if (user) changed(v) }
+                override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+            })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.px(6f) })
+    }
+
     /** A setting picked from a list: the choice under the title; the N9 selection sheet picks it. */
     fun choice(ctx: Context, title: String, labels: List<String>, selected: Int, picked: (Int) -> Unit): LinearLayout =
         row(ctx, title, labels.getOrNull(selected), chevron = false) {
