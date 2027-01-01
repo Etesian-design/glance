@@ -45,6 +45,8 @@ class MainActivity : Activity() {
         const val EXTRA_FOCUS_SEARCH = "focus_search"
         /** Ask as you type waits this long after the last letter. */
         private const val ASK_PAUSE_MS = 600L
+        /** How long after the last letter Enter waits for the phone's own results, which come before the web's. */
+        private const val ENTER_WAIT_MS = 400L
     }
 
     private lateinit var field: EditText
@@ -210,7 +212,10 @@ class MainActivity : Activity() {
             })
             // Enter opens the first result, as in Sesame.
             setOnEditorActionListener { _, id, ev ->
-                if (id == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { dropdown?.first?.let { pickResult(it) } ?: adapter.openFirst(); true } else false
+                if (id == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) {
+                    if (ev == null || ev.action == KeyEvent.ACTION_DOWN) enter()
+                    true
+                } else false
             }
         }
         box.addView(field, LinearLayout.LayoutParams(0, (48 * d).toInt(), 1f))
@@ -244,6 +249,7 @@ class MainActivity : Activity() {
         updateAction()
         if (changed || asking == null && askAnswer.isEmpty()) askLater()
         val seq = ++searchSeq
+        typedAt = android.os.SystemClock.uptimeMillis(); entered = false; arrived = false; main.removeCallbacks(openTop)
         if (query.isEmpty()) { dropdown?.hide(); showNews(); return }
         main.postDelayed({
             if (seq != searchSeq) return@postDelayed
@@ -254,9 +260,28 @@ class MainActivity : Activity() {
                     main.post { if (seq == searchSeq) results(sections) }
                 }
                 // The final answer even when no source found anything (the last query's results must not stay).
-                main.post { if (seq == searchSeq) results(last) }
+                main.post { if (seq == searchSeq) { results(last); if (entered) openTop.run() } }
             }
         }, 120)
+    }
+
+    // Enter opens the top result. Typed faster than the phone is searched, it waits a moment for this query's own results
+    // (what shows until then is the last letter's), so that a slow web never holds it up and a contact still comes before it.
+    private var typedAt = 0L
+    private var arrived = false
+    private var entered = false
+    private val openTop = Runnable {
+        if (!entered) return@Runnable
+        val top = (if (desktop != null) dropdown?.first else adapter.first) ?: return@Runnable
+        if (arrived) { entered = false; pickResult(top) }
+    }
+
+    private fun enter() {
+        if (query.isEmpty()) return
+        main.removeCallbacks(openTop)
+        entered = true
+        val wait = ENTER_WAIT_MS - (android.os.SystemClock.uptimeMillis() - typedAt)
+        if (wait <= 0 && arrived) openTop.run() else main.postDelayed(openTop, wait.coerceAtLeast(0))
     }
 
     /** Whether a row among the results asks the user to allow more (search/Permit). */
@@ -274,9 +299,11 @@ class MainActivity : Activity() {
 
     /** On a desktop the results drop down under the title bar's search; on the phone they replace the news. */
     private fun results(sections: List<Searcher.Section>) {
+        arrived = true
         permitShown = sections.any { s -> s.results.any { it.asks } }
         val dd = dropdown
         if (dd != null && desktop != null) dd.show(sections) else adapter.showResults(sections)
+        if (entered && android.os.SystemClock.uptimeMillis() - typedAt >= ENTER_WAIT_MS) openTop.run()
     }
 
     // ── The summary of the news (news/Summaries, SummaryView) ───────────────────────────────────────────────────────

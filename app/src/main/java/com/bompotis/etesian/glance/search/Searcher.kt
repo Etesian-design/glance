@@ -89,7 +89,8 @@ object Searcher {
                 Section(kind, kind.section,
                     found.sortedWith(compareByDescending<Result> { it.score }.thenByDescending { it.time }).take(perSection) + asks)
             }
-            .sortedWith(compareBy<Section> { if (it.kind == Kind.APP) 0 else if (it.kind in LAST) 2 else 1 }
+            // with no app of a store's found, the way to search there comes after the web: Enter opens the top result
+            .sortedWith(compareBy<Section> { if (it.kind == Kind.APP) 0 else if (it.results.all(StoresSource::elsewhere)) 3 else if (it.kind in LAST) 2 else 1 }
                 .thenByDescending { it.results.first().score }
                 .thenBy { it.kind.ordinal })
     }

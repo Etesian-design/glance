@@ -79,9 +79,8 @@ class Rows(
     /** The summary, or what is going on with it, is another. */
     fun summaryChanged() { rows.indexOf(Row.Summary).takeIf { it >= 0 }?.let { notifyItemChanged(it, Unit) } }
 
-    fun openFirst() {
-        (rows.firstOrNull { it is Row.ResultRow && !it.result.asks } as? Row.ResultRow)?.let { activity.openResult(it.result) }
-    }
+    /** The result Enter opens: the top one, whatever it is, but for a row that asks the user to allow more. */
+    val first get() = (rows.firstOrNull { it is Row.ResultRow && !it.result.asks } as? Row.ResultRow)?.result
 
     /** Ask as you type: the answer so far under the Ask row ([Preview]); null puts the query back. */
     var preview: String? = null

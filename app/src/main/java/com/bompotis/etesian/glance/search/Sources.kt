@@ -224,19 +224,19 @@ internal fun headline(query: String, title: String): Int {
     return if (tokens.all { t -> words.any { it.startsWith(t) } }) Match.CONTAINS else Match.NONE
 }
 
-/** Always last: the query as a web search, in the browser the user picked. */
+/**
+ * Always last: the query as a web search, with the search engine from Glance's settings. Its results page is opened as a link:
+ * Android's own web search intent only puts the words in the search box of some browsers (Chrome, Google), and waits there.
+ */
 object WebSource : Source {
     override val kind = Kind.WEB
     override fun search(ctx: Context, query: String, limit: Int): List<Result> {
         val q = query.trim()
-        val web = Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q)
-        val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.searchEngine(ctx).replace("%s", Uri.encode(q))))
-        val open = if (web.resolveActivity(ctx.packageManager) != null) web else fallback
+        fun page(words: String) = Open.intent(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.searchEngine(ctx).replace("%s", Uri.encode(words)))))
         val out = mutableListOf(Result(Kind.WEB, "Search the web for “$q”", "", score = 1,
-            open = Open.intent(ctx, open), key = "web:$q", about = mapOf("query" to q)))
+            open = page(q), key = "web:$q", about = mapOf("query" to q)))
         if (Prefs.webSuggestions(ctx)) Suggest.fetch(q).take(limit - 1).forEach { s ->
-            out += Result(Kind.WEB, s, "", score = 1, key = "suggest:$s",
-                open = Open.intent(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(Prefs.searchEngine(ctx).replace("%s", Uri.encode(s))))))
+            out += Result(Kind.WEB, s, "", score = 1, key = "suggest:$s", open = page(s))
         }
         return out
     }

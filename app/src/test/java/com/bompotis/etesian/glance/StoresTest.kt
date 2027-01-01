@@ -33,4 +33,12 @@ class StoresTest {
         assertEquals(5, got.size)
         assertEquals(play, got.last())
     }
+
+    /** Enter opens the top result: with nothing found that is the web, not another store's search. */
+    @Test fun withNoAppFoundTheWebComesBeforeAStoresSearch() {
+        val play = Result(Kind.STORE, "Search Play Store for “maps”", score = 1, open = Intent(), key = "store:play", about = mapOf("query" to "maps"))
+        val web = Result(Kind.WEB, "Search the web", score = 1, open = Intent())
+        assertEquals(listOf(Kind.WEB, Kind.STORE), Searcher.arrange(listOf(play, web)).map { it.kind })
+        assertEquals(listOf(Kind.STORE, Kind.WEB), Searcher.arrange(listOf(play, web, app("Maps"))).map { it.kind })
+    }
 }

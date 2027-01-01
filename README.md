@@ -20,7 +20,7 @@ Type a few letters and Glance looks everywhere at once, best matches first:
 | Apps to install | what [Etesian Store](https://github.com/Etesian-design/store) has and the phone does not; for Play Store, F-Droid and other stores a row that searches there. Each store has a switch | a store |
 | Chats | your conversations with AI agents, by what was said | Etesian Messaging, with an agent set up in it |
 | Ask | the query sent to your main agent | Etesian Messaging, with an agent set up in it |
-| Web | the query in the chosen search engine (DuckDuckGo by default); suggestions are opt-in | — |
+| Web | the query in the chosen search engine (DuckDuckGo by default), its results opened in the browser; suggestions are opt-in | — |
 
 Matching is Sesame's: the start of the name, the start of any word, initials (`gm` → Google Maps), or several
 words each starting a word (`ma ka` → Maria Karra); letters in order only as a last resort. Enter opens the first
