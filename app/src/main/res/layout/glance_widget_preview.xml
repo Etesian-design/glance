@@ -52,11 +52,10 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
-                android:textStyle="bold"
                 android:singleLine="true"
                 android:textAlignment="viewStart"
                 android:textColor="@color/etesian_list_widget_text_light"
-                android:textSize="18sp" />
+                android:textSize="20sp" />
         </LinearLayout>
         <ImageView
             android:layout_width="match_parent"
